@@ -40,8 +40,8 @@ says what it is instead of being decoded from its filename.
    metric never requires a schema migration.
 4. **Experiments are declared data** that travel with the results: dimensions in
    the manifest, views in `experiment.yml`.
-5. **Fail loud, degrade gracefully.** Unknown fields preserved; missing optional
-   → null; version mismatch reported, not guessed around.
+5. **Fail loud, degrade gracefully.** Unknown fields refused; missing optional
+   → absent; version mismatch reported, not guessed around.
 6. **Legacy knowledge lives on the producer side; the ingestor is contract-only.**
    Exactly one component — the adapter (in running-ng: `contract-adapter/`) —
    knows the legacy on-disk layout, and it runs where the data is produced.
@@ -262,7 +262,8 @@ tool change bumps `schema_version` only if it leaks to canonical names/units —
 olly's 1 → 2 did not (it added an `outliers` block), so both are accepted.
 
 - Every artifact carries `schema_version` (semver). A **major** mismatch is
-  refused; a newer **minor** is read with unknown fields preserved.
+  refused. Decoding is strict: an ingestor refuses fields it does not know, so a
+  newer minor needs an ingestor at least as new; an older minor is always read.
 - Missing optional field → treated as absent, never an exception.
 - The ingestor validates each record and **quarantines + reports** failures.
 - **Additive metrics need no version bump** (open `metrics[]`); a bump is reserved
@@ -290,7 +291,7 @@ the adapter retires once nothing legacy remains.
 |---|---|---|
 | ① config → running-ng | valid config for its `schema_version` | ◐ `Config.validate()` cross-checks runtimes, configs and comparisons; no schema check of the whole config |
 | ② running-ng → artifacts | producer self-validates before writing | ✓ (adapter + native) |
-| ③ artifacts → ingestor | version gate + contract validation + referential integrity | ✓ (`ingest/`) |
+| ③ artifacts → ingestor | version gate + contract validation + referential integrity + dimension and view rules + canonical `config_id` (from 1.1) | ✓ (`ingest/`) |
 | ④ ingestor → dashboard | canonical contract served | ✓ |
 
 ---

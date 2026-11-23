@@ -86,7 +86,7 @@ modifiers:
 
 ### Rules
 
-Checked by the producer before the run starts, and again on ingest:
+Checked by the producer before the run starts. The ingestor checks them again from the manifest, except 4 and 6, which need the run's YAML file.
 
 1. A reference to an undeclared dimension is an error.
 2. A categorical value not in `values` is an error.
@@ -102,7 +102,7 @@ The manifest contains the dimension declarations and each config's values (keyed
 
 ### Fallback
 
-For a manifest without dimensions (older runs), dimensions are derived from the configs:
+For a manifest that declares no dimensions (older runs, or runs without an `experiment` block), dimensions are derived from the configs:
 
 - `runtime`: categorical, one value per `runtime_name`.
 - A modifier registered in `dimension_of_modifier` gives its canonical dimension (`s` gives `minor_heap`).

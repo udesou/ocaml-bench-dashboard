@@ -1,22 +1,26 @@
 (* ingest.ml — the CONTRACT-ONLY ingestor (boundary ③).
 
-   Consumes ONLY data-contract artifacts (a directory with manifest.json and
-   measurements.json, as produced by the adapter or, later, by running-ng
-   natively). It has NO knowledge of the legacy on-disk layout — that lives
-   entirely in the adapter.
+   Consumes ONLY data-contract artifacts: a contract directory (manifest.json
+   and measurements/**/*.ndjson, from running-ng or its adapter) and the
+   experiment.yml beside it. It has NO knowledge of the legacy on-disk layout,
+   which lives entirely in the adapter.
 
    Its job is the read-side validation gate: parse, check the schema version,
-   validate every record against the contract, and re-emit canonical contract
-   JSON for downstream (the Observable data loaders). A non-conforming artifact
-   fails loud (non-zero exit) rather than flowing through.
+   validate every record against the contract, and re-emit canonical JSON for
+   downstream (the Observable data loaders). A non-conforming artifact fails
+   loud (non-zero exit) rather than flowing through.
 
-     ingest measurements <contract-dir>   -> validated Contract.measurement array
-     ingest manifest     <contract-dir>   -> validated Contract.manifest
+     ingest measurements <contract-dir>           -> validated Contract.measurement array
+     ingest manifest     <contract-dir>           -> validated Contract.manifest
+     ingest experiment   <contract-dir> [<yml>]   -> resolved dimensions, config values, views
 *)
 
 open Schema
 
 let major v = match String.split_on_char '.' v with m :: _ -> m | [] -> v
+
+let minor v =
+  match String.split_on_char '.' v with _ :: n :: _ -> Option.value ~default:0 (int_of_string_opt n) | _ -> 0
 
 let our_major = major Contract.schema_version
 
@@ -82,13 +86,32 @@ let merge (prev : Contract.measurement) (m : Contract.measurement) : Contract.me
   let new_raw = List.filter (fun (k, _) -> not (List.mem_assoc k prev.raw_ref)) m.raw_ref in
   { prev with metrics = prev.metrics @ new_metrics; raw_ref = prev.raw_ref @ new_raw }
 
+(* From 1.1 a config_id must be the canonical hash of the config's runtime and
+   modifiers; earlier manifests hashed their dimensions instead. *)
+let check_config_ids (m : Contract.manifest) =
+  if minor m.schema_version >= 1 then
+    List.iter
+      (fun (c : Contract.config_descriptor) ->
+        let expected = Registry.canonical_config_id c.runtime c.modifiers in
+        if c.config_id <> expected then
+          fail_invalid "manifest.json"
+            (Printf.sprintf "config_id %s is not the canonical id of its runtime and modifiers (%s)"
+               c.config_id expected))
+      m.configs
+
+let load_manifest dir =
+  match Contract.manifest_of_yojson (read_json (Filename.concat dir "manifest.json")) with
+  | Error e -> fail_invalid "manifest.json" e
+  | Ok m -> (
+      check_version m.schema_version;
+      check_config_ids m;
+      match Resolve.resolve m with
+      | Ok r -> (m, r)
+      | Error e -> fail_invalid "manifest.json" e)
+
 let ingest_measurements dir =
   (* referential integrity needs the manifest's config set *)
-  let man =
-    match Contract.manifest_of_yojson (read_json (Filename.concat dir "manifest.json")) with
-    | Ok m -> check_version m.Contract.schema_version; m
-    | Error e -> fail_invalid "manifest.json" e
-  in
+  let man, _ = load_manifest dir in
   let known_configs = List.map (fun (c : Contract.config_descriptor) -> c.config_id) man.configs in
   let files = ndjson_files (Filename.concat dir "measurements") in
   if files = [] then fail_invalid "measurements/" "no *.ndjson files found";
@@ -126,17 +149,58 @@ let ingest_measurements dir =
   print_string (Yojson.Safe.pretty_to_string (`List (List.map Contract.measurement_to_yojson merged)))
 
 let ingest_manifest dir =
-  let json = read_json (Filename.concat dir "manifest.json") in
-  match Contract.manifest_of_yojson json with
-  | Ok m ->
-      check_version m.Contract.schema_version;
-      print_string (Yojson.Safe.pretty_to_string (Contract.manifest_to_yojson m))
-  | Error e -> fail_invalid "manifest.json" e
+  let m, _ = load_manifest dir in
+  print_string (Yojson.Safe.pretty_to_string (Contract.manifest_to_yojson m))
+
+(* YAML has one number type; integral values become JSON ints so they compare
+   equal to the manifest's. *)
+let rec json_of_yaml : Yaml.value -> Yojson.Safe.t = function
+  | `Null -> `Null
+  | `Bool b -> `Bool b
+  | `Float f when Float.is_integer f && Float.abs f < 1e15 -> `Int (int_of_float f)
+  | `Float f -> `Float f
+  | `String s -> `String s
+  | `A l -> `List (List.map json_of_yaml l)
+  | `O kvs -> `Assoc (List.map (fun (k, v) -> (k, json_of_yaml v)) kvs)
+
+let load_experiment path : Contract.experiment =
+  if not (Sys.file_exists path) then
+    { schema_version = None; title = None; question = None; metrics = []; compare = [] }
+  else
+    let text = In_channel.with_open_bin path In_channel.input_all in
+    match Yaml.of_string text with
+    | Error (`Msg e) -> fail_invalid path e
+    | Ok y -> (
+        match Contract.experiment_of_yojson (json_of_yaml y) with
+        | Error e -> fail_invalid path e
+        | Ok e ->
+            Option.iter check_version e.schema_version;
+            e)
+
+let ingest_experiment dir path =
+  let path = Option.value path ~default:(Filename.concat dir "../experiment.yml") in
+  let _, r = load_manifest dir in
+  let e = load_experiment path in
+  match Resolve.views r e with
+  | Error err -> fail_invalid (Filename.basename path) err
+  | Ok (views, warnings) ->
+      List.iter (Printf.eprintf "WARN: %s\n%!") warnings;
+      let opt k = function Some s -> [ (k, `String s) ] | None -> [] in
+      print_string
+        (Yojson.Safe.pretty_to_string
+           (`Assoc
+             (opt "title" e.title @ opt "question" e.question
+             @ [ ("metrics", `List (List.map (fun s -> `String s) e.metrics));
+                 ("dimensions", `List (List.map Contract.dimension_decl_to_yojson r.dimensions));
+                 ("configs", `Assoc (List.map (fun (id, vs) -> (id, `Assoc vs)) r.values));
+                 ("compare", `List (List.map Contract.view_to_yojson views)) ])))
 
 let () =
   match Sys.argv with
   | [| _; "measurements"; dir |] -> ingest_measurements dir
   | [| _; "manifest"; dir |] -> ingest_manifest dir
+  | [| _; "experiment"; dir |] -> ingest_experiment dir None
+  | [| _; "experiment"; dir; path |] -> ingest_experiment dir (Some path)
   | _ ->
-      prerr_endline "usage: ingest {measurements|manifest} <contract-dir>";
+      prerr_endline "usage: ingest {measurements|manifest|experiment} <contract-dir> [<experiment.yml>]";
       exit 2

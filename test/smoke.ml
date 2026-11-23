@@ -5,15 +5,16 @@ open Schema
 let runtime : Contract.runtime =
   { kind = "OCaml"; version = "5.6.0+trunk"; commit = Some "cfb30145"; options = [] }
 
-let dims : Contract.dimensions =
-  [ ("runtime_events_ring_log2", `Int 25); ("max_domains", `Int 2) ]
+let modifiers = [ "s-524288"; "jemalloc" ]
 
-let config_id = Registry.canonical_config_id runtime dims
+let config_id = Registry.canonical_config_id runtime modifiers
 
 let cfg : Contract.config_descriptor =
-  { config_id; runtime; dimensions = dims; tools = [ "perf"; "olly" ];
+  { config_id; runtime; modifiers;
+    dimensions = [ ("allocator", `String "jemalloc"); ("minor_heap", `Int 524288) ];
+    tools = [ "perf"; "olly" ];
     runtime_name = Some "ocaml-trunk-cfb30145";
-    modifiers = [ "perf_grp1"; "re-25"; "md-2" ] }
+    all_modifiers = [ "perf_grp1"; "s-524288"; "jemalloc" ] }
 
 let m : Contract.measurement =
   { schema_version = Contract.schema_version;
@@ -60,7 +61,7 @@ let () =
   let man : Contract.manifest =
     { schema_version = Contract.schema_version; run_id = m.run_id;
       created_at = "2026-11-13T01:23:39Z"; machine; tool_versions = [];
-      configs = [ cfg ]; comparisons = []; benchmarks = [ m.benchmark ];
+      configs = [ cfg ]; dimensions = []; comparisons = []; benchmarks = [ m.benchmark ];
       builds = [ build ]; produced_by = None }
   in
   let fail msg = prerr_endline msg; exit 1 in
@@ -80,3 +81,66 @@ let () =
   match Contract.build_of_yojson (`Assoc [ ("runtime_build", `String "x") ]) with
   | Ok _ -> fail "BUG: build without benchmark/config accepted"
   | Error e -> Printf.printf "malformed build rejected: %s\n" e
+
+let fail msg = prerr_endline msg; exit 1
+
+(* config_id ignores modifier order *)
+let () =
+  if Registry.canonical_config_id runtime (List.rev modifiers) <> config_id then
+    fail "config_id depends on modifier order"
+
+(* a manifest from before modifiers and declared dimensions still parses and
+   gets derived dimensions *)
+let () =
+  let old =
+    Yojson.Safe.from_string
+      {|{"schema_version":"1.0","run_id":"r","created_at":"t","machine":{"hostname":"h"},
+         "configs":[
+           {"config_id":"cfg_a","runtime":{"kind":"OCaml","version":"5.5.1"},
+            "_runtime_name":"ocaml-5.5.1","_modifiers":["perf_grp1"]},
+           {"config_id":"cfg_b","runtime":{"kind":"OCaml","version":"5.5.1"},
+            "dimensions":{"jemalloc":true},
+            "_runtime_name":"ocaml-5.5.1","_modifiers":["perf_grp1","jemalloc"]}]}|}
+  in
+  match Contract.manifest_of_yojson old with
+  | Error e -> fail ("1.0 manifest rejected: " ^ e)
+  | Ok man -> (
+      match Resolve.resolve man with
+      | Ok r when List.map (fun (d : Contract.dimension_decl) -> d.name) r.dimensions = [ "runtime"; "jemalloc" ]
+                  && List.assoc "cfg_a" r.values = [ ("runtime", `String "ocaml-5.5.1"); ("jemalloc", `Bool false) ] ->
+          print_endline "1.0 manifest, derived dimensions: OK"
+      | Ok _ -> fail "1.0 manifest: unexpected derived dimensions"
+      | Error e -> fail ("1.0 manifest: " ^ e))
+
+(* declared dimensions: two configs that no dimension tells apart are an error *)
+let () =
+  let allocator : Contract.dimension_decl =
+    { name = "allocator"; kind = "categorical"; values = [ "glibc"; "jemalloc" ];
+      default = Some (`String "glibc"); label = None; units = None }
+  in
+  let cfg_of id dims = { cfg with config_id = id; dimensions = dims } in
+  let man ds cs =
+    match Contract.manifest_of_yojson (`Assoc [ ("schema_version", `String "1.1"); ("run_id", `String "r");
+        ("created_at", `String "t"); ("machine", `Assoc [ ("hostname", `String "h") ]) ]) with
+    | Ok m -> { m with dimensions = ds; configs = cs }
+    | Error e -> fail e
+  in
+  (match Resolve.resolve (man [ allocator ] [ cfg_of "a" []; cfg_of "b" [ ("allocator", `String "jemalloc") ] ]) with
+   | Ok r when List.assoc "a" r.values = [ ("allocator", `String "glibc") ] -> print_endline "declared dimensions: OK"
+   | Ok _ -> fail "declared dimensions: default not applied"
+   | Error e -> fail ("declared dimensions: " ^ e));
+  (match Resolve.resolve (man [ allocator ] [ cfg_of "a" []; cfg_of "b" [ ("allocator", `String "glibc") ] ]) with
+   | Error e -> Printf.printf "indistinguishable configs rejected: %s\n" e
+   | Ok _ -> fail "BUG: indistinguishable configs accepted");
+  match Resolve.resolve (man [ allocator ] [ cfg_of "a" [ ("allocator", `String "hoard") ] ]) with
+  | Error e -> Printf.printf "undeclared value rejected: %s\n" e
+  | Ok _ -> fail "BUG: undeclared value accepted"
+
+(* a view's short form reads into the long one *)
+let () =
+  let short = Yojson.Safe.from_string {|{"over":"allocator","baseline":"glibc"}|} in
+  let long = Yojson.Safe.from_string {|{"over":["allocator"],"baseline":{"allocator":"glibc"}}|} in
+  match (Contract.view_of_yojson short, Contract.view_of_yojson long) with
+  | Ok a, Ok b when a = b && Contract.view_of_yojson (Contract.view_to_yojson a) = Ok a ->
+      print_endline "view short and long forms: OK"
+  | _ -> fail "view short and long forms differ"

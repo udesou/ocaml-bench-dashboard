@@ -1,11 +1,12 @@
-(** The two "one place to touch when extending" tables (DATA_CONTRACT §6), plus
-    the canonical [config_id] derivation.
+(** The contract's vocabulary, exported to vocab.json for non-OCaml producers:
 
-    - [dimension_of_modifier] replaces the reader's hardwired KNOWN_GC_PARAMS:
-      add a row here to teach the pipeline a new sweep axis.
-    - [olly_field_map] / [perf_event_map] / [metric_catalog] are the raw->canonical
-      metric mapping: add a row to surface a new metric (e.g. future olly
-      fragmentation stats) with NO schema change — see DATA_CONTRACT §7. *)
+    - [dimension_of_modifier]: canonical dimension names for well-known runtime
+      parameter modifiers. Producers use it for runs that declare no dimensions,
+      and the service uses it for its sweep grammar.
+    - [olly_field_map] / [perf_event_map] / [metric_catalog]: the raw->canonical
+      metric mapping. Add a row to surface a new metric with no schema change
+      (DATA_CONTRACT "Extending the contract").
+    - [canonical_config_id]: the config identity recipe. *)
 
 (* ------------------------------------------------------------------ *)
 (* Modifier name -> (dimension key, unit)                              *)
@@ -22,9 +23,8 @@ let dimension_of_modifier : (string * (string * string)) list =
     (* lavyek-scoped variants map to the SAME axes *)
     ("re_par", ("runtime_events_ring_log2", "log2_words"));
     ("md_par", ("max_domains", "count"));
-    (* MMTk: GC plan + GC-worker-thread count. Name-value modifiers
-       (plan-Bactrian, threads-1) so configs differing only by MMTK_PLAN /
-       MMTK_THREADS get distinct config_ids and plot as separate series. *)
+    (* MMTk: GC plan and GC worker thread count, as name-value modifiers
+       (plan-Bactrian, threads-1) *)
     ("plan", ("gc_plan", "name"));
     ("threads", ("gc_threads", "count"));
   ]
@@ -132,9 +132,10 @@ let tool_supported (tool : string) (version : string) : bool =
 let olly_output_version_supported : int list = [ 1; 2 ]
 
 (* ------------------------------------------------------------------ *)
-(* Canonical config_id (DATA_CONTRACT §4.2 / §8)                       *)
-(* A content hash of the NORMATIVE fields only, so two conforming       *)
-(* runners produce the same id for the same config -> data is joinable. *)
+(* Canonical config_id: a content hash of the runtime and the identity *)
+(* modifiers, so two conforming runners produce the same id for the    *)
+(* same config and their data is joinable. Dimensions are derived from *)
+(* the config and stay out of it.                                       *)
 (* ------------------------------------------------------------------ *)
 
 (* config_id canonicalization — deliberately a delimiter-joined string, NOT a
@@ -144,30 +145,17 @@ let olly_output_version_supported : int list = [ 1; 2 ]
 
    canonical = kind ⟨FS⟩ version ⟨FS⟩ (commit|"") ⟨FS⟩
                join(sorted(options), ",") ⟨FS⟩
-               join(sorted("k=v" for each dimension), ",")
+               join(sorted(modifiers), ",")
    where FS = US (0x1f); config_id = "cfg_" ^ md5_hex(canonical). *)
 let config_id_field_sep = "\x1f"
 let config_id_list_sep = ","
 let config_id_prefix = "cfg_"
 
-let dim_value_to_string : Contract.json -> string = function
-  | `Int i -> string_of_int i
-  | `Float f -> Printf.sprintf "%g" f
-  | `Bool b -> if b then "true" else "false"
-  | `String s -> s
-  | other -> Yojson.Safe.to_string other
-
-let canonical_config_id (rt : Contract.runtime) (dims : Contract.dimensions) :
-    string =
-  let options = String.concat config_id_list_sep (List.sort String.compare rt.options) in
-  let dim_str =
-    dims
-    |> List.map (fun (k, v) -> k ^ "=" ^ dim_value_to_string v)
-    |> List.sort String.compare
-    |> String.concat config_id_list_sep
-  in
+let canonical_config_id (rt : Contract.runtime) (modifiers : string list) : string =
+  let sorted_list l = String.concat config_id_list_sep (List.sort String.compare l) in
   let canonical =
     String.concat config_id_field_sep
-      [ rt.kind; rt.version; (match rt.commit with Some c -> c | None -> ""); options; dim_str ]
+      [ rt.kind; rt.version; (match rt.commit with Some c -> c | None -> "");
+        sorted_list rt.options; sorted_list modifiers ]
   in
   config_id_prefix ^ Digest.to_hex (Digest.string canonical)

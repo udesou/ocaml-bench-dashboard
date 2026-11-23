@@ -1,6 +1,6 @@
 (** Benchmarking data contract — canonical OCaml types.
 
-    OCaml is the source of truth (see docs/DATA_CONTRACT.md, decision §10.1); a
+    OCaml is the source of truth (see docs/DATA_CONTRACT.md); a
     JSON Schema is generated from these types for non-OCaml consumers such as the
     Python running-ng validator.
 
@@ -13,7 +13,7 @@
     shape is exactly `{ "space_overhead": 80, … }` rather than a derived
     encoding. This is deliberate: the wire format *is* the contract. *)
 
-let schema_version = "1.0"
+let schema_version = "1.1"
 
 (* ------------------------------------------------------------------ *)
 (* Flexible JSON building blocks (exact object encodings)              *)
@@ -24,9 +24,9 @@ type json = Yojson.Safe.t
 let json_to_yojson (j : json) : Yojson.Safe.t = j
 let json_of_yojson (j : Yojson.Safe.t) : (json, string) result = Ok j
 
-(** An open map of axis name -> scalar value, e.g. {"space_overhead": 80}. The
-    single place GC/sweep dimensions live — replaces the reader's hardwired
-    KNOWN_GC_PARAMS. *)
+(** A config's value on each dimension, e.g. {"allocator": "jemalloc",
+    "minor_heap": 262144}. A config with no value on a dimension has no key for
+    it. See docs/EXPERIMENTS.md. *)
 type dimensions = (string * json) list
 
 let dimensions_to_yojson (d : dimensions) : Yojson.Safe.t = `Assoc d
@@ -80,7 +80,7 @@ let int_map_jsonschema : Yojson.Safe.t =
 let selector_jsonschema : Yojson.Safe.t = `Assoc [ ("type", `String "object") ]
 
 (* ------------------------------------------------------------------ *)
-(* Config descriptor (§4.2) — identity of HOW a benchmark was run      *)
+(* Config descriptor: identity of HOW a benchmark was run              *)
 (* ------------------------------------------------------------------ *)
 
 type runtime = {
@@ -92,18 +92,20 @@ type runtime = {
 [@@deriving yojson, jsonschema]
 
 type config_descriptor = {
-  config_id : string;                    (* canonical hash of the normative fields *)
+  config_id : string;                    (* Registry.canonical_config_id runtime modifiers *)
   runtime : runtime;
-  dimensions : dimensions; [@default []]
+  modifiers : string list; [@default []] (* modifier tokens that are part of identity *)
+  dimensions : dimensions; [@default []] (* derived from the config, not part of config_id *)
   tools : string list; [@default []]
   (* advisory provenance — running-ng spellings; consumers must not depend on these *)
   runtime_name : string option; [@key "_runtime_name"] [@jsonschema.key "_runtime_name"] [@default None]
-  modifiers : string list; [@key "_modifiers"] [@jsonschema.key "_modifiers"] [@default []]
+  (* every modifier applied, measurement_only ones included *)
+  all_modifiers : string list; [@key "_modifiers"] [@jsonschema.key "_modifiers"] [@default []]
 }
 [@@deriving yojson, jsonschema]
 
 (* ------------------------------------------------------------------ *)
-(* Measurement record (§4.3) — one per invocation, the linchpin        *)
+(* Measurement record: one per invocation, the linchpin               *)
 (* ------------------------------------------------------------------ *)
 
 type metric = {
@@ -136,7 +138,8 @@ type measurement = {
 [@@deriving yojson, jsonschema]
 
 (* ------------------------------------------------------------------ *)
-(* Comparison declaration (§4.5) — inter / intra / both                *)
+(* Comparison declaration: inter / intra / both. Deprecated by views   *)
+(* in experiment.yml ([experiment]); the current pages still read it.  *)
 (* ------------------------------------------------------------------ *)
 
 type comparison = {
@@ -152,7 +155,21 @@ type comparison = {
 [@@deriving yojson, jsonschema]
 
 (* ------------------------------------------------------------------ *)
-(* Run manifest (§4.4) — one per run                                   *)
+(* Dimensions declared by a run (docs/EXPERIMENTS.md, section 2)       *)
+(* ------------------------------------------------------------------ *)
+
+type dimension_decl = {
+  name : string;
+  kind : string;                         (* "categorical" | "boolean" | "numeric" *)
+  values : string list; [@default []]    (* categorical: allowed values, display order *)
+  default : json option; [@default None] (* without one, a config with no value is n/a *)
+  label : string option; [@default None]
+  units : string option; [@default None]
+}
+[@@deriving yojson, jsonschema]
+
+(* ------------------------------------------------------------------ *)
+(* Run manifest: one per run                                           *)
 (* ------------------------------------------------------------------ *)
 
 type machine = {
@@ -198,6 +215,7 @@ type manifest = {
   machine : machine;
   tool_versions : str_map; [@default []]
   configs : config_descriptor list; [@default []]
+  dimensions : dimension_decl list; [@default []]  (* empty: derived from the configs *)
   comparisons : comparison list; [@default []]
   benchmarks : benchmark_ref list; [@default []]
   builds : build list; [@default []]
@@ -209,7 +227,7 @@ type manifest = {
 [@@deriving yojson, jsonschema]
 
 (* ------------------------------------------------------------------ *)
-(* Benchmark registry entry (§4.1) — identity of a workload            *)
+(* Benchmark registry entry: identity of a workload                   *)
 (* ------------------------------------------------------------------ *)
 
 type benchmark_entry = {
@@ -219,5 +237,96 @@ type benchmark_entry = {
   args : string list; [@default []]
   tags : string list; [@default []]
   build_model : string;                  (* "switch" | "monorepo" *)
+}
+[@@deriving yojson, jsonschema]
+
+(* ------------------------------------------------------------------ *)
+(* Experiment (experiment.yml): how a run is read, editable afterwards *)
+(* (docs/EXPERIMENTS.md, sections 1 and 3)                             *)
+(* ------------------------------------------------------------------ *)
+
+(* A view compares configs along the dimensions in [over], each against the
+   [baseline] config of its group. On the wire [over] is one name or a list, and
+   [baseline] a bare value when [over] is one name; both are read into lists. *)
+type view = {
+  over : string list;
+  baseline : dimensions;
+  fix : dimensions;
+  title : string option;
+}
+
+let view_to_yojson (v : view) : Yojson.Safe.t =
+  `Assoc
+    ([ ("over", `List (List.map (fun d -> `String d) v.over));
+       ("baseline", `Assoc v.baseline) ]
+    @ (if v.fix = [] then [] else [ ("fix", `Assoc v.fix) ])
+    @ match v.title with Some t -> [ ("title", `String t) ] | None -> [])
+
+let view_of_yojson : Yojson.Safe.t -> (view, string) result =
+  let ( let* ) = Result.bind in
+  function
+  | `Assoc l ->
+      let* () =
+        match List.find_opt (fun (k, _) -> not (List.mem k [ "over"; "baseline"; "fix"; "title" ])) l with
+        | Some (k, _) -> Error ("view: unknown field " ^ k)
+        | None -> Ok ()
+      in
+      let* over =
+        match List.assoc_opt "over" l with
+        | Some (`String d) -> Ok [ d ]
+        | Some (`List (_ :: _ as ds)) when List.for_all (function `String _ -> true | _ -> false) ds ->
+            Ok (List.map (function `String d -> d | _ -> assert false) ds)
+        | _ -> Error "view.over: expected a dimension name or a non-empty list of them"
+      in
+      let* baseline =
+        match (List.assoc_opt "baseline" l, over) with
+        | Some (`Assoc m), _ -> Ok m
+        | Some ((`String _ | `Int _ | `Float _ | `Bool _) as v), [ d ] -> Ok [ (d, v) ]
+        | Some _, [ _ ] -> Error "view.baseline: expected a value or a map"
+        | Some _, _ -> Error "view.baseline: expected a map, one value per dimension in over"
+        | None, _ -> Error "view.baseline: missing"
+      in
+      let* fix =
+        match List.assoc_opt "fix" l with
+        | None -> Ok []
+        | Some (`Assoc m) -> Ok m
+        | Some _ -> Error "view.fix: expected a map"
+      in
+      let* title =
+        match List.assoc_opt "title" l with
+        | None -> Ok None
+        | Some (`String t) -> Ok (Some t)
+        | Some _ -> Error "view.title: expected a string"
+      in
+      Ok { over; baseline; fix; title }
+  | _ -> Error "view: expected object"
+
+let view_jsonschema : Yojson.Safe.t =
+  `Assoc
+    [ ("type", `String "object");
+      ("additionalProperties", `Bool false);
+      ("required", `List [ `String "over"; `String "baseline" ]);
+      ( "properties",
+        `Assoc
+          [ ( "over",
+              `Assoc
+                [ ( "anyOf",
+                    `List
+                      [ `Assoc [ ("type", `String "string") ];
+                        `Assoc
+                          [ ("type", `String "array");
+                            ("items", `Assoc [ ("type", `String "string") ]);
+                            ("minItems", `Int 1) ] ] ) ] );
+            ("baseline", `Assoc []);
+            ("fix", `Assoc [ ("type", `String "object") ]);
+            ("title", `Assoc [ ("type", `String "string") ]) ] ) ]
+
+type experiment = {
+  (* optional: the file is written by the producer but may be edited by hand *)
+  schema_version : string option; [@default None]
+  title : string option; [@default None]
+  question : string option; [@default None]
+  metrics : string list; [@default []]
+  compare : view list; [@default []]  (* empty: views are inferred *)
 }
 [@@deriving yojson, jsonschema]

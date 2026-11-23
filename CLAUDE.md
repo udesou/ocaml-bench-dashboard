@@ -42,13 +42,18 @@ short and current. `README.md` is the human overview; the authoritative spec is
   validator) + `_jsonschema`. Packaged as opam lib **`bench-contract`**.
 - `lib/schema/registry.ml` — metric catalog, olly/perf field maps,
   modifier→dimension map, `canonical_config_id`, tool-version support.
+- `lib/schema/resolve.ml` — dimensions and views of a run: checks a manifest's
+  declared dimensions (or derives them), checks/infers `experiment.yml` views
+  (docs/EXPERIMENTS.md).
 - `tools/gen_schema.ml`, `tools/gen_vocab.ml` — emit `schema/json/*.schema.json`
   and `schema/json/vocab.json`.
 - `ingest/ingest.ml` — contract-only ingestor: glob `measurements/**/*.ndjson`,
   version-gate + validate each record, referential-integrity check (config_id ∈
-  manifest), merge partials by `(run_id, config_id, benchmark, invocation)`.
-- `src/index.md` — the dashboard page; consumes the manifest's declared
-  `comparisons` (inter rendered; intra/both are stubs to extend).
+  manifest), merge partials by `(run_id, config_id, benchmark, invocation)`;
+  `ingest experiment` resolves dimensions and views for the dashboard.
+- `src/*.md` — the dashboard pages. They read the manifest's `comparisons`
+  (only `inter`; a missing kind is treated as inter) and synthesise their own
+  when there are none; curves/heatmaps come from whichever dimensions vary.
 - `src/data/*.json.sh` — Framework data loaders (run `bin/ingest` on `./contract`).
 - `scripts/adapt.sh` — demo producer step: invokes the **running-ng adapter**
   (`$BENCH_ADAPTER`) → `./contract` (npm pre-hook).
@@ -65,9 +70,10 @@ short and current. `README.md` is the human overview; the authoritative spec is
   opam install --switch=ocaml-bench-dashboard dune yojson yaml \
     ppx_deriving_yojson 'ppx_deriving_jsonschema<0.0.8'
   ```
-  The version bound is not optional — see gotchas. `yaml` is for the running-ng
-  adapter, which builds against this switch.
-- `dune build` → then `cp _build/default/ingest/ingest.exe bin/ingest`.
+  The version bound is not optional — see gotchas. `yaml` is for the ingestor
+  (`experiment.yml`) and the running-ng adapter, which builds against this switch.
+- `dune build` → then `cp --remove-destination _build/default/ingest/ingest.exe bin/ingest`
+  (the copy is read-only, so a plain `cp` fails).
 - `dune exec tools/gen_schema.exe -- schema/json` / `gen_vocab.exe` after any
   `lib/schema` change; `dune exec test/smoke.exe` to sanity-check.
 - `opam pin add -y -k path bench-contract .` so the running-ng adapter can depend
