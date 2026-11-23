@@ -38,7 +38,8 @@ says what it is instead of being decoded from its filename.
    with `schema_version`.
 3. **Dimensions and metrics are open key/value sets.** Adding a sweep axis or a
    metric never requires a schema migration.
-4. **Comparisons are declared data** that travel with the results.
+4. **Experiments are declared data** that travel with the results: dimensions in
+   the manifest, views in `experiment.yml`.
 5. **Fail loud, degrade gracefully.** Unknown fields preserved; missing optional
    → null; version mismatch reported, not guessed around.
 6. **Legacy knowledge lives on the producer side; the ingestor is contract-only.**
@@ -80,13 +81,14 @@ The YAML documenting a run, in running-ng's spelling. Its grammar **and expansio
 semantics** are normative (config-string DSL, sweep cross-product,
 `includes`/`overrides` merge), so the same config is portable across runners:
 ```
-runtimes:  { name: {type, version|commit|executable, configure_args?, repo?} }   # type: OCaml | OxCaml | OCamlMMTk
+runtimes:  { name: {type, version|commit|executable, configure_args?, repo?, dimensions?} }   # type: OCaml | OxCaml | OCamlMMTk
 suites:    { name: {type, timeout, programs:{p:{path,args,...}}} }
-modifiers: { name: {type, ...fields, excludes?, measurement_only?} }   # measurement_only => not in config_id
+modifiers: { name: {type, ...fields, excludes?, measurement_only?, dimension?, value?} }   # measurement_only => not in config_id
 benchmarks:{ suite: [program,...] }
 configs:   [ "runtime|mod|mod-val|..." ]     # the run set
 config_sweep?: { modifier: [value,...] }      # cross-products into configs
-comparisons?:  [ {label?, a, b, mode?} ]      # a, b: runtime names; mode: pairwise | cartesian
+experiment?: { title?, question?, metrics?, dimensions?, compare? }   # see docs/EXPERIMENTS.md
+comparisons?:  [ {label?, a, b, mode?} ]      # deprecated, see experiment.compare; a, b: runtime names
 invocations: int                              # set through overrides when the file has includes
 schema_version?    # set => runner emits contract natively; unset => legacy + adapter
 includes? / overrides? / plugins?
@@ -103,18 +105,25 @@ contract comparisons on emission (`contract/native.py::_map_comparisons`).
 
 ### Config descriptor `[output]` — `Contract.config_descriptor`
 Structured replacement for the config string. `config_id` is a **content hash of
-the normative fields** (`Registry.canonical_config_id`) — runner-independent, so
-two runners produce the same id for the same config and their data is joinable.
+the runtime and `modifiers`** (`Registry.canonical_config_id`). It is
+runner-independent: two runners produce the same id for the same config, so their
+data is joinable. `modifiers` lists the modifier tokens that are part of identity
+(all but `measurement_only` ones). `dimensions` holds the config's value on each
+declared dimension (docs/EXPERIMENTS.md). It is derived from the config and is not
+part of `config_id`.
 ```jsonc
 {
-  "config_id": "cfg_9337278c…",
-  "runtime": { "kind":"OCaml", "version":"5.6.0+trunk", "commit":"…", "options":[] },
-  "dimensions": { "runtime_events_ring_log2":25, "max_domains":2 },   // OPEN set
+  "config_id": "cfg_65ada2cc…",
+  "runtime": { "kind":"OCaml", "version":"5.5.1", "options":[] },
+  "modifiers": ["jemalloc"],
+  "dimensions": { "compiler":"ocaml", "allocator":"jemalloc" },
   "tools": ["perf","olly"],
-  "_runtime_name": "ocaml-trunk-cfb30145",                            // advisory
-  "_modifiers": ["perf_grp1","re-25","md-2"]                          // advisory
+  "_runtime_name": "ocaml-5.5.1",                                     // advisory
+  "_modifiers": ["perf_grp1","jemalloc"]                              // advisory
 }
 ```
+Manifests before 1.1 have no `modifiers`, and their `dimensions` are derived from
+the modifiers (the fallback in docs/EXPERIMENTS.md).
 
 ### Measurement record `[output]` — `Contract.measurement` (the linchpin)
 One per (benchmark × config × invocation). `metrics[]` is an **open list** of
@@ -142,7 +151,8 @@ inherits this. For a single-domain program it is close to `wall_time`.
 
 ### Run manifest `[output]` — `Contract.manifest`
 One per run: structured machine + `tool_versions`, the config descriptors that
-ran, the declared comparisons, `builds`, and advisory `_produced_by`.
+ran, the declared dimensions, `builds`, advisory `_produced_by`, and deprecated
+`comparisons`.
 
 `builds` (optional) records what each benchmark binary was built from, one entry
 per (benchmark, config) that ran: `runtime_build` (the runtime's opam root, or its
@@ -151,16 +161,17 @@ compiler) and, in a git checkout, `source` (origin URL) and `commit`, with `dirt
 any; outside git, `content` (a hash of the benchmark's files). Manifests from
 before it have none.
 
-### Comparison declaration `[input→output]` — `Contract.comparison`
-Selects over the config space (matches configs by their fields), so a sweep — just
-config expansion — is compared *along* a dimension rather than by enumerating ids:
-- **`inter`** — vary runtime, config fixed (e.g. 5.4.1 vs 5.5.0). `over:"runtime"`, `baseline`+`variants` selectors, `mode: pairwise|cartesian`.
-- **`intra`** — one runtime, vary swept dimension(s) → curve/heatmap. `fix`, `over:[dim…]`, optional `baseline_at`.
-- **`both`** — for each swept point, compare runtimes.
+`dimensions` (optional, 1.1) declares the run's dimensions: name, `kind`,
+`values`, `default`, `label`, `units`. The ingestor checks the configs against
+them (docs/EXPERIMENTS.md, section 2 rules). Without it, dimensions are derived.
 
-All resolve at query time against configs that actually ran (partial data
-degrades gracefully; a comparison never hard-references a `config_id`). The
-dashboard renders `inter` today; `intra`/`both` are stubs to extend in `src/`.
+### Experiment `[input→output]`: `Contract.experiment`
+`experiment.yml`, beside `contract/`: title, question, primary metrics and views
+(`compare`). Written by the producer from the run's `experiment` block; may be
+edited to generate a different dashboard. See docs/EXPERIMENTS.md.
+
+`comparisons` (manifest) is deprecated. Without `experiment.yml`, views are
+inferred.
 
 ---
 
@@ -191,21 +202,26 @@ mechanism, and provisioning are out of scope — implementation freedom.
 2. **No `schema_version` bump** — `metrics[]` is open (additive path).
 3. Then: nothing else is *required* — adapter/native read the registry, the viz charts by name. Touch the adapter only for non-trivial extraction; running-ng must run the tool.
 
-### Add a sweep dimension / GC parameter
-1. `lib/schema/registry.ml`: add to `dimension_of_modifier` (`("newtok",("canonical_dimension","unit"))`).
-2. No type change — `dimensions` is open; `config_id` includes it.
-3. Then: running-ng defines the modifier + sweeps it; the viz can plot the axis in `intra`/`both`.
+### Add a dimension
+Declare it in the run's `experiment.dimensions` and reference it from runtimes
+(`dimensions:`) or modifiers (`dimension:`). No contract change.
+`dimension_of_modifier` is only used to derive dimensions for manifests without
+declarations.
 
 ### Add a runtime type (new compiler kind/fork)
 1. `lib/schema/contract.ml`: add the canonical string to allowed `runtime.kind`. `version`/`options` are already explicit → usually no structural change.
 2. Then: running-ng adds a `Runtime` subclass emitting explicit kind/version/options; the adapter adds a name→kind case (legacy). `config_id` stays stable → no reader changes.
 
 ### Add a modifier / wrapper
-A modifier is part of a config's identity by default, i.e., configs that differ in it get different `config_id`s. A modifier in `dimension_of_modifier` contributes its canonical dimension. Any other contributes a dimension under its own name, `name=value` for a `name-value` token and `name=true` for a flag. A modifier that only observes the run (counters, olly, memtrace, CPU pinning) declares `measurement_only: true` and stays out of identity, being presented only in advisory `_modifiers` (and not in the dashboard).
+A modifier is part of a config's identity by default: it is listed in
+`modifiers`, and configs that differ in it get different `config_id`s. A modifier
+that only observes the run (counters, olly, memtrace, CPU pinning) declares
+`measurement_only: true` and stays out of identity, appearing only in advisory
+`_modifiers`.
 
-### Add a comparison kind or selector field
-1. `lib/schema/contract.ml`: extend `comparison` / document the new `kind`. Optional fields need no bump; structural changes do.
-2. Then: the viz resolver/renderer handles the new kind.
+### Add a view field
+1. `lib/schema/contract.ml`: extend `experiment` (the view type) and docs/EXPERIMENTS.md section 3. Optional fields need no bump.
+2. Then: the dashboard's views engine handles it.
 
 ### A breaking change in an external tool (olly / perf output format)
 1. `lib/schema/registry.ml`: update the affected map to the new field layout, and bump the tool's entry in `tool_supported_versions`.
