@@ -139,7 +139,14 @@ Where:
 - `over`: the dimension being compared, or a list of dimensions.
 - `baseline`: the value of `over` that the others are compared against. For a list, a map with one value per dimension.
 - `fix`: values of other dimensions. Only configs with these values are included.
-- `title`: optional. Without it, the title is generated from `over`, `baseline` and `fix` (e.g. "compiler vs ocaml, allocator = jemalloc").
+- `title`: optional. Without it, the title is generated from the kinds of the `over` dimensions:
+  - one boolean: "Effect of frame pointers";
+  - one categorical: "Allocator comparison";
+  - one numeric: "Minor heap sweep";
+  - several numerics: "Minor heap and space overhead tuning";
+  - several booleans: "Frame pointers and flambda configurations".
+
+  `fix` is not part of the generated title, so give a `title` to views that use it.
 
 Every other non-constant dimension is *matched*: configs are grouped by their values on the matched dimensions, and each config is compared only with the baseline config of its own group. In the first view above, `compiler` is matched, so jemalloc on OxCaml is compared with glibc on OxCaml, never with glibc on OCaml.
 

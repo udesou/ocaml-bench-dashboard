@@ -94,12 +94,13 @@ it to a registry (GHCR, since the repo is on GitHub) or ship a tarball with
 
 ## What you see
 
-Five pages (sidebar nav):
+Six pages (sidebar nav):
 
-- **Overview (regression)**: one section per comparison declared in the run's
-  manifest, as a per-benchmark delta bar chart (green = faster, red = regression)
-  plus a table. A metric selector switches what is compared (instructions, wall
-  time, max RSS, GC overhead, ...).
+- **Overview**: one comparison at a time, picked from the run's `experiment.yml`
+  views: a summary per metric, the change at each matched setting, the best
+  observed settings, the benchmarks that change most, and a space x time
+  scatter. See [docs/DASHBOARD.md](docs/DASHBOARD.md).
+- **Comparisons**: per-benchmark changes between any two configurations.
 - **Absolute values**: raw per-benchmark medians per runtime, no baseline.
 - **Parameter sweeps**: heatmap of a metric across two swept GC parameters
   (`minor_heap` by `space_overhead`, say), for sweep runs.
