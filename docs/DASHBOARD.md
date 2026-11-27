@@ -6,7 +6,7 @@ The Overview shows one comparison at a time:
 
 - *Compare by* selects a view from the run's `experiment.yml` (see [EXPERIMENTS.md](EXPERIMENTS.md)).
 - *Variant* selects one of the view's values other than the baseline.
-- *Setting* narrows the comparison to one group of matched settings, or keeps all of them.
+- One select per matched dimension narrows the comparison to the settings with that value, or keeps all of them. Each select offers only the values that exist given the others.
 
 Every section is about that selection:
 
@@ -25,7 +25,7 @@ With fewer than 5 benchmarks, the summary counts settings instead of benchmarks,
 
 ## Comparisons
 
-Comparisons shows one benchmark at a time, for the selection made on the Overview (*Compare by*, *Variant*, *Setting*, carried in the URL). Clicking a row of *Notable workloads* opens it.
+Comparisons shows one benchmark at a time, for the selection made on the Overview (*Compare by*, *Variant* and the setting selects, carried in the URL). Clicking a row of *Notable workloads* opens it.
 
 - **Benchmarks**: every benchmark, grouped by suite, with its change in the primary metrics. A suite with a single benchmark is shown as that benchmark. A red **!** marks invocations excluded as invalid, or settings where it was not measured.
 - **Metric profile**: the change in every metric, grouped by Time, Execution, Memory and GC. Each bar is drawn on a log scale, bounded at ×4 unless *Full range* is on. Behind it is the setting range (across settings) or the invocation range (one setting). Bars beyond the bound end in an arrow. Clicking a row selects that metric for the next section.

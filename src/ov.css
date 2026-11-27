@@ -137,3 +137,4 @@ h2.ov-h { margin: 1.6rem 0 .4rem; font-size: 1.2rem; }
 .ab-data td:first-child { white-space: nowrap; }
 .ab-dl { display: inline-block; padding: .15rem .7rem; border: solid 1px var(--theme-foreground-faint); border-radius: 4px; font-size: .8rem; font-weight: 600; text-decoration: none; color: var(--theme-foreground); background: var(--theme-background); }
 .ab-dl:hover { border-color: var(--theme-foreground-focus); color: var(--theme-foreground-focus); text-decoration: none; }
+.ov-settings { display: inline-flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: center; }

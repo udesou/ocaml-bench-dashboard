@@ -60,7 +60,7 @@ const setBench = (b) => (bench.value = b);
 
 ```js
 const v = sel && sel.vi === vi ? m[vi] : null;
-const cs = v ? v.cmps.filter((c) => c.variantLabel === sel.variant && (sel.group == null || c.groupKey === sel.group)) : [];
+const cs = v ? v.cmps.filter((c) => c.variantLabel === sel.variant && O.inSetting(sel.group, c.groupKey)) : [];
 if (v && bench == null) {
   const rows = O.selected(m, sel)[O.WALL].rows;
   setBench(rows.length ? rows.reduce((a, b) => (Math.abs(Math.log(b.ratio)) > Math.abs(Math.log(a.ratio)) ? b : a)).benchmark : benches[0]);
@@ -74,10 +74,9 @@ if (v && bench) W.writeURL(sel, bench, metric);
 ```js
 if (v) {
   const vs = html`<select>${v.variants.map((x) => html`<option selected=${x === sel.variant}>${x}</option>`)}</select>`;
-  const gs = html`<select><option value="">all ${v.groups.length} settings</option>${v.groups.map((g) => html`<option value=${g.key} selected=${g.key === sel.group}>${g.label || "the only one"}</option>`)}</select>`;
+  const gs = O.settingPicker(experiment, v, sel.group, (g) => setSel({ ...sel, group: g }));
   vs.onchange = () => setSel({ ...sel, variant: vs.value });
-  gs.onchange = () => setSel({ ...sel, group: gs.value || null });
-  display(html`<div class="ov-controls"><span>Variant ${vs} <span class="ov-muted">vs ${v.baseLabel}</span></span>${v.groups.length > 1 ? html`<span>Setting ${gs}</span>` : ""}<a href=${"./index.html" + W.query(sel)} style="margin-left:auto; font-size:.85rem;">← Overview</a></div>`);
+  display(html`<div class="ov-controls"><span>Variant ${vs} <span class="ov-muted">vs ${v.baseLabel}</span></span>${gs}<a href=${"./index.html" + W.query(sel)} style="margin-left:auto; font-size:.85rem;">← Overview</a></div>`);
   if (benches.length > 1) display(W.browser(W.benchRows(inv, benches, cs, objectives), objectives, suiteOf, bench, setBench, (b) => notes(b, cs.flatMap((c) => [c.baseline, c.variant]))));
 }
 ```
@@ -89,7 +88,8 @@ const setMetric = (k) => (metric.value = k);
 
 ```js
 if (v && bench) {
-  const setting = sel.group == null ? (v.groups.length > 1 ? `all ${v.groups.length} settings` : "") : v.groups.find((g) => g.key === sel.group)?.label ?? "";
+  const n = v.groups.filter((g) => O.inSetting(sel.group, g.key)).length;
+  const setting = v.groups.length < 2 ? "" : n === 1 ? v.groups.find((g) => O.inSetting(sel.group, g.key)).label : `${n === v.groups.length ? "all " : ""}${n} settings`;
   const p = W.profile(inv, bench, cs, objectives, { width, metric, onMetric: setMetric, whole });
   display(html`<div class="card ov-card" style="margin-top:1rem;">
     <div class="wl-head"><span class="ov-title">${bench}</span>${O.bang(notes(bench, cs.flatMap((c) => [c.baseline, c.variant])))}<span class="ov-light">${suiteOf(bench)}</span>

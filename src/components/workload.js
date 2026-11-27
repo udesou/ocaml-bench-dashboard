@@ -1,10 +1,10 @@
 // The Comparisons page: one benchmark of one comparison, in every metric
 // (docs/DASHBOARD.md). Selections are those of the Overview: {vi, variant,
-// group|null}, plus a benchmark.
+// group: a setting pattern}, plus a benchmark.
 import * as Plot from "npm:@observablehq/plot";
 import {html, svg} from "npm:htl";
 import {valueLabel} from "./views.js";
-import {STATUS, TAG, shortNum, heatScale, bang} from "./overview.js";
+import {STATUS, TAG, shortNum, heatScale, bang, inSetting} from "./overview.js";
 import {THRESHOLD, median, fmtPct, GROUPS, isPoints, label, fmtAbs, fmtRatio, changeText, values, stat, profileRow, heatText, inkOn} from "./stats.js";
 export {GROUPS, label, invocations, benchRows} from "./stats.js";
 
@@ -178,13 +178,14 @@ function defaultAxis(v, axes) {
   return axes.find((a) => a.key === want) ?? axes.find((a) => a.dims.length === 2) ?? axes[0];
 }
 
-// The setting held dimensions start at: the selected one, else the one at
-// every dimension's default, else the first.
+// The setting held dimensions start at: among the selected settings, the one
+// at every dimension's default, else the first.
 function anchorGroup(exp, v, sel) {
   const decl = (n) => exp.dimensions.find((d) => d.name === n);
-  if (sel.group != null) return v.groups.find((g) => g.key === sel.group);
+  const picked = v.groups.filter((g) => inSetting(sel.group, g.key));
   const isDef = (vals) => v.shape.matched.every((n) => decl(n)?.default === undefined || JSON.stringify(vals[n]) === JSON.stringify(decl(n).default));
-  return v.groups.find((g) => isDef(exp.configs[g.baseline])) ?? v.groups[0];
+  const pool = picked.length ? picked : v.groups;
+  return pool.find((g) => isDef(exp.configs[g.baseline])) ?? pool[0];
 }
 
 // Each invocation of each config, with medians: rows are [{row, role, cfg}],
@@ -222,7 +223,7 @@ export function across(exp, inv, bench, v, sel, k, { width, onSetting }) {
     return strip(inv, bench, [{ row: v.baseLabel, role: "base", cfg: c.baseline }, { row: c.variantLabel, role: "variant", cfg: c.variant }], k, { width });
   }
   const anchor = exp.configs[anchorGroup(exp, v, sel).baseline];
-  const st = { axis: defaultAxis(v, axes), held: Object.fromEntries(v.shape.matched.map((n) => [n, anchor[n]])), mode: null, focus: sel.group };
+  const st = { axis: defaultAxis(v, axes), held: Object.fromEntries(v.shape.matched.map((n) => [n, anchor[n]])), mode: null, focus: v.groups.some((g) => g.key === sel.group) ? sel.group : null };
   const root = html`<div></div>`;
   const distinct = (n) => [...new Map(v.groups.map((g) => exp.configs[g.baseline][n]).map((x) => [JSON.stringify(x), x])).values()]
     .sort((a, b) => (typeof a === "number" ? a - b : String(a).localeCompare(String(b))));
@@ -366,7 +367,8 @@ export function readURL(m) {
   const vi = Math.max(0, Math.min(m.length - 1, +(p.get("view") ?? 0) || 0));
   const v = m[vi];
   const variant = v.variants.includes(p.get("variant")) ? p.get("variant") : null;
-  const group = v.groups.some((g) => g.key === p.get("setting")) ? p.get("setting") : null;
+  let group = null;
+  try { group = p.get("setting") && v.groups.some((g) => inSetting(p.get("setting"), g.key)) ? p.get("setting") : null; } catch {}
   return { vi, variant, group, bench: p.get("bench"), metric: p.get("metric") };
 }
 

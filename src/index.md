@@ -59,10 +59,9 @@ if (sel) W.writeURL(sel);
 if (sel && sel.vi === vi) {
   const v = m[vi];
   const vs = html`<select>${v.variants.map((x) => html`<option selected=${x === sel.variant}>${x}</option>`)}</select>`;
-  const gs = html`<select><option value="">all ${v.groups.length} settings</option>${v.groups.map((g) => html`<option value=${g.key} selected=${g.key === sel.group}>${g.label || "the only one"}</option>`)}</select>`;
+  const gs = O.settingPicker(experiment, v, sel.group, (g) => setSel({ ...sel, group: g }));
   vs.onchange = () => setSel({ ...sel, variant: vs.value });
-  gs.onchange = () => setSel({ ...sel, group: gs.value || null });
-  display(html`<div class="ov-controls"><span>Variant ${vs} <span class="ov-muted">vs ${v.baseLabel}</span></span>${v.groups.length > 1 ? html`<span>Setting ${gs}</span>` : ""}</div>`);
+  display(html`<div class="ov-controls"><span>Variant ${vs} <span class="ov-muted">vs ${v.baseLabel}</span></span>${gs}</div>`);
   display(O.selectionCard(experiment, m, sel, manifest, notes));
 }
 ```

@@ -79,12 +79,43 @@ export function model(exp, cell, benches) {
 }
 
 
-// A selection {vi, variant, group}: group null means all the view's settings.
+// The setting part of a selection is a pattern over the view's matched
+// dimensions: a JSON array of values in the order of a group key, ANY standing
+// for every value. null is every setting; a pattern without ANY is one setting
+// (its group key).
+export const ANY = "*";
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+export function inSetting(pattern, key) {
+  if (pattern == null) return true;
+  const p = JSON.parse(pattern), k = JSON.parse(key);
+  return p.every((x, i) => x === ANY || same(x, k[i]));
+}
+export const narrowed = (pattern) => pattern != null && JSON.parse(pattern).some((x) => x !== ANY);
+const normal = (p) => (p.every((x) => x === ANY) ? null : JSON.stringify(p));
+
+// One select per matched dimension ("all" or a value), offering only values
+// that some setting has given the other choices.
+export function settingPicker(exp, v, pattern, onChange) {
+  const dims = v.shape.matched.map((n) => exp.dimensions.find((d) => d.name === n));
+  if (!dims.length || v.groups.length < 2) return "";
+  const keys = v.groups.map((g) => JSON.parse(g.key));
+  const cur = pattern == null ? dims.map(() => ANY) : JSON.parse(pattern);
+  const show = (d, x) => (x == null ? "n/a" : d.kind === "boolean" ? (x ? "on" : "off") : d.kind === "numeric" ? shortNum(x) : String(x));
+  return html`<span class="ov-settings">${dims.map((d, i) => {
+    const ok = (x) => keys.some((k) => same(k[i], x) && cur.every((y, j) => j === i || y === ANY || same(y, k[j])));
+    const vals = [...new Map(keys.map((k) => [JSON.stringify(k[i]), k[i]])).values()].filter(ok);
+    const s = html`<select><option value="-1">all</option>${vals.map((x, j) => html`<option value=${j} selected=${cur[i] !== ANY && same(cur[i], x)}>${show(d, x)}</option>`)}</select>`;
+    s.onchange = () => { const p = [...cur]; p[i] = +s.value < 0 ? ANY : vals[+s.value]; onChange(normal(p)); };
+    return html`<label>${dimLabel(d)} ${s}</label>`;
+  })}</span>`;
+}
+
+// A selection {vi, variant, group}: group is a setting pattern (above).
 // Per-benchmark rows either way: one comparison's, or each benchmark's geomean
 // over the settings it was measured in.
 export function selected(m, sel) {
   const v = m[sel.vi];
-  const cs = v.cmps.filter((c) => c.variantLabel === sel.variant && (sel.group == null || c.groupKey === sel.group));
+  const cs = v.cmps.filter((c) => c.variantLabel === sel.variant && inSetting(sel.group, c.groupKey));
   const family = cs.length > 1;
   const metric = (k) => {
     if (!family) {
@@ -264,8 +295,12 @@ export function selectionCard(exp, m, sel, manifest, notes = () => []) {
   let head;
   if (s.family) {
     const matched = vary.filter((d) => v.shape.matched.includes(d.name));
+    const pin = sel.group == null ? [] : JSON.parse(sel.group);
+    const fixedAt = (d) => { const x = pin[v.shape.matched.indexOf(d.name)]; return x === undefined || x === ANY ? undefined : [x]; };
+    const at = (d, x) => (x == null ? `${dimLabel(d)} n/a` : d.kind === "numeric" ? `${dimLabel(d)} ${shortNum(x)}${d.units ? ` ${d.units}` : ""}` : valueLabel(d, x));
+    const desc = (d) => (fixedAt(d) ? at(d, fixedAt(d)[0]) : `${dimLabel(d)} ${d.kind === "numeric" ? range(d) : d.kind === "boolean" ? "on/off" : d.present.join("/")}`);
     head = html`<div class="ov-title">${sel.variant} <span class="ov-vs">vs</span> ${v.baseLabel}</div>
-      <div class="ov-sub">${what} · ${s.cs.length} matched settings · ${matched.map((d) => `${dimLabel(d)} ${d.kind === "numeric" ? range(d) : d.kind === "boolean" ? "on/off" : d.present.join("/")}`).join(" · ")}</div>`;
+      <div class="ov-sub">${what} · ${s.cs.length} matched settings · ${matched.map(desc).join(" · ")}</div>`;
   } else {
     const c = s.cs[0];
     const show = (d, x) => (x === undefined ? "n/a" : d.kind === "boolean" ? (x ? "on" : "off") : shortNum(x));
@@ -323,9 +358,9 @@ export function heatScale(cells, { points = false } = {}) {
   return { color: (d) => (d.base ? "transparent" : of(d.change)), saturated, legend: html`<div class="ov-legend">${legend}<span>${note}</span></div>` };
 }
 
-const isSel = (sel, c) => c && c.variantLabel === sel.variant && (sel.group == null || c.groupKey === sel.group);
+const isSel = (sel, c) => c && c.variantLabel === sel.variant && inSetting(sel.group, c.groupKey);
 // Worth marking: with all settings selected and one variant, everything is.
-const marked = (v, sel, c) => isSel(sel, c) && (sel.group != null || v.variants.length > 1);
+const marked = (v, sel, c) => isSel(sel, c) && (narrowed(sel.group) || v.variants.length > 1);
 
 function clickable(plot, onPick) {
   plot.style.cursor = "pointer";
@@ -360,7 +395,7 @@ function heatmaps(exp, v, metric, sel, onPick, { width }) {
       y: { domain: ys, label: dimLabel(decl(shape.y)), tickFormat: shortNum, reverse: true },
       marks: [
         Plot.cell(data, { x: "x", y: "y", fill: color,
-          stroke: (d) => (d.base ? "currentColor" : isSel(sel, d.c) && (sel.group != null || !shape.byVariant) ? "#1f5fd1" : "none"),
+          stroke: (d) => (d.base ? "currentColor" : isSel(sel, d.c) && (narrowed(sel.group) || !shape.byVariant) ? "#1f5fd1" : "none"),
           strokeWidth: (d) => (d.base ? 1.5 : 3) }),
         Plot.text(data, { x: "x", y: "y", fontSize: cellW >= 48 ? 12 : 11, fontWeight: (d) => (!d.base && saturated(d.change) ? 700 : 400), fill: (d) => (d.base ? "currentColor" : inkOn(color(d))), text: (d) => (d.base ? "default" : heatText(d.change)) }),
         Plot.tip(data.filter((d) => !d.base), Plot.pointer({ x: "x", y: "y",
