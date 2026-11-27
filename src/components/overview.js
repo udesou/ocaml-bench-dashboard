@@ -12,7 +12,7 @@
 import * as Plot from "npm:@observablehq/plot";
 import {html} from "npm:htl";
 import {THRESHOLD, quantile, compare, constantDims, valueLabel, viewGroups, viewTitle} from "./views.js";
-import {fmtPct, familyClass, heatBound, label} from "./stats.js";
+import {fmtPct, familyClass, heatBound, label, heatText, inkOn} from "./stats.js";
 export {fmtPct, familyClass};
 
 export const WALL = "wall_time";
@@ -362,7 +362,7 @@ function heatmaps(exp, v, metric, sel, onPick, { width }) {
         Plot.cell(data, { x: "x", y: "y", fill: color,
           stroke: (d) => (d.base ? "currentColor" : isSel(sel, d.c) && (sel.group != null || !shape.byVariant) ? "#1f5fd1" : "none"),
           strokeWidth: (d) => (d.base ? 1.5 : 3) }),
-        Plot.text(data, { x: "x", y: "y", fontSize: cellW >= 48 ? 12 : 11, fontWeight: (d) => (!d.base && saturated(d.change) ? 700 : 400), text: (d) => (d.base ? "default" : `${d.change > 0 ? "+" : ""}${d.change.toFixed(Math.abs(d.change) < 10 ? 1 : 0)}`) }),
+        Plot.text(data, { x: "x", y: "y", fontSize: cellW >= 48 ? 12 : 11, fontWeight: (d) => (!d.base && saturated(d.change) ? 700 : 400), fill: (d) => (d.base ? "currentColor" : inkOn(color(d))), text: (d) => (d.base ? "default" : heatText(d.change)) }),
         Plot.tip(data.filter((d) => !d.base), Plot.pointer({ x: "x", y: "y",
           title: (d) => `${d.c.variantLabel} vs ${v.baseLabel}${d.c.group ? `\n${d.c.group}` : ""}\n${fmtPct(1 + d.change / 100, 2)} geomean over ${plural(d.c[metric].rows.length, "benchmark")}\nclick to select` })),
       ],

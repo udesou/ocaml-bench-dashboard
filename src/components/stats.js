@@ -288,3 +288,20 @@ export function heatBound(changes, { points = false } = {}) {
   const m = points ? Math.max(1, p90) : Math.max(Math.log1p((2 * T) / 100), Math.min(Math.log(2), p90));
   return { f, back, m, saturated: (x) => Math.abs(f(x)) > m * 1.0001, anySaturated: mags.length > 0 && mags.at(-1) > m * 1.0001 };
 }
+
+// A heatmap cell's change: signed percent (or pp), ×N / ÷N beyond x10.
+export function heatText(change, points = false) {
+  if (points) return `${change > 0 ? "+" : ""}${change.toFixed(1)}`;
+  const r = 1 + change / 100;
+  if (r >= 10) return `×${Math.round(r)}`;
+  if (r > 0 && r <= 0.1) return `÷${Math.round(1 / r)}`;
+  return `${change > 0 ? "+" : ""}${change.toFixed(Math.abs(change) < 10 ? 1 : 0)}`;
+}
+
+// Text colour readable on a cell of colour `c` ("rgb(...)" or "#rrggbb").
+export function inkOn(c) {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(c) ?? /rgb\((\d+),\s*(\d+),\s*(\d+)/.exec(c);
+  if (!m) return "currentColor";
+  const [r, g, b] = m.slice(1, 4).map((x) => (c.startsWith("#") ? parseInt(x, 16) : +x) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5 ? "white" : "#222";
+}

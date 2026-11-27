@@ -5,7 +5,7 @@ import * as Plot from "npm:@observablehq/plot";
 import {html, svg} from "npm:htl";
 import {valueLabel} from "./views.js";
 import {STATUS, TAG, shortNum, heatScale, bang} from "./overview.js";
-import {THRESHOLD, median, fmtPct, GROUPS, isPoints, label, unitOf, fmtAbs, fmtRatio, changeText, values, stat, profileRow} from "./stats.js";
+import {THRESHOLD, median, fmtPct, GROUPS, isPoints, label, fmtAbs, fmtRatio, changeText, values, stat, profileRow, heatText, inkOn} from "./stats.js";
 export {GROUPS, label, invocations, benchRows} from "./stats.js";
 
 const T = THRESHOLD * 100;
@@ -201,7 +201,7 @@ function strip(inv, bench, items, k, { width }) {
   const bad = pts.filter((p) => !p.valid && p.x != null);
   const plot = Plot.plot({
     width, height: items.length * 26 + 50, marginLeft: Math.min(260, 20 + 6.5 * Math.max(...items.map((it) => it.row.length))), marginRight: 20, style: STYLE,
-    x: { label: `${label(k)}${unitOf(k) && !["count", "ratio"].includes(unitOf(k)) ? ` (${unitOf(k)})` : ""}`, grid: true, nice: true },
+    x: { label: label(k), grid: true, nice: true, ticks: Math.max(3, Math.floor(width / 110)), tickFormat: (x) => fmtAbs(k, x) },
     y: { domain: items.map((it) => it.row), label: null },
     marks: [
       Plot.dot(ok, { x: "x", y: "row", r: 3.5, fill: (p) => ROLE[p.role], fillOpacity: 0.5, title: (p) => `invocation ${p.invocation}: ${fmtAbs(k, p.x)}` }),
@@ -270,7 +270,7 @@ function chart(exp, inv, bench, v, sel, k, axis, mode, same, st, { width, onFocu
     return ps.length ? "no valid values on one side" : "not measured";
   };
   const fmtRel = (y) => (isPoints(k) ? `${fmtPP(y)} pp` : fmtPct(1 + y / 100));
-  const yLabel = mode === "relative" ? (isPoints(k) ? "change (pp)" : "change (%)") : `${label(k)}${unitOf(k) && !["count", "ratio"].includes(unitOf(k)) ? ` (${unitOf(k)})` : ""}`;
+  const yLabel = mode === "relative" ? (isPoints(k) ? "change (pp)" : "change (%)") : label(k);
   const clickable = (plot, f) => { plot.style.cursor = "pointer"; plot.addEventListener("click", () => plot.value && f(plot.value)); return plot; };
   const groupOf = (c) => v.groups.find((g) => g.key === c.groupKey);
   const focusStrip = () => {
@@ -290,7 +290,7 @@ function chart(exp, inv, bench, v, sel, k, axis, mode, same, st, { width, onFocu
     const pts = items.slice(1).map((it) => ({ ...it, y: relOf(g.baseline, it.cfg) })).filter((p) => p.y != null);
     return Plot.plot({
       width, height: 50 + pts.length * 26, marginLeft: 140, style: STYLE,
-      y: { domain: pts.map((p) => p.row), label: null }, x: { label: `${yLabel} vs ${v.baseLabel}`, grid: true, nice: true, zero: true },
+      y: { domain: pts.map((p) => p.row), label: null }, x: { label: `${yLabel} vs ${v.baseLabel}`, grid: true, nice: true, zero: true, ticks: Math.max(3, Math.floor(width / 110)) },
       marks: [Plot.ruleX([0]), Plot.barX(pts, { y: "row", x: "y", fill: (p) => (p.y < 0 ? STATUS.better : STATUS.worse), fillOpacity: 0.8 }),
         Plot.tip(pts, Plot.pointerY({ y: "row", x: "y", title: (p) => `${p.row}: ${fmtRel(p.y)}` }))],
     });
@@ -336,7 +336,7 @@ function chart(exp, inv, bench, v, sel, k, axis, mode, same, st, { width, onFocu
       Plot.cell(cells, { x: "x", y: "y", fill, stroke: (c) => (c.c.groupKey === st.focus ? "#1f5fd1" : "none"), strokeWidth: 3 }),
       Plot.cell(gaps, { x: "x", y: "y", fill: "none", stroke: "currentColor", strokeOpacity: 0.35, strokeDasharray: "3 3" }),
       Plot.text(gaps, { x: "x", y: "y", text: () => "–", fillOpacity: 0.5 }),
-      Plot.text(cells, { x: "x", y: "y", text, fontSize: cellW >= 60 ? 13 : cellW >= 46 ? 12 : 10, fontWeight: (c) => (c.sat ? 700 : 400) }),
+      Plot.text(cells, { x: "x", y: "y", text, fill: (c) => inkOn(fill(c)), fontSize: cellW >= 60 ? 13 : cellW >= 46 ? 12 : 10, fontWeight: (c) => (c.sat ? 700 : 400) }),
       Plot.tip([...cells, ...gaps], Plot.pointer({ x: "x", y: "y", title: (c) => (c.gap ? `${shortNum(c.x)} / ${shortNum(c.y)}: no valid comparison\n${c.gap}` : title(c)) })),
     ],
   }), (c) => onFocus(c.c.groupKey));
@@ -346,7 +346,7 @@ function chart(exp, inv, bench, v, sel, k, axis, mode, same, st, { width, onFocu
     const gaps = all.filter((c) => c.change == null).map((c) => ({ ...c, gap: why(c.c.baseline, c.c.variant) }));
     const { color, legend, saturated } = heatScale(cells, { points: isPoints(k) });
     for (const c of cells) c.sat = saturated(c.change);
-    const fmt = (c) => `${c.change > 0 ? "+" : ""}${c.change.toFixed(Math.abs(c.change) < 10 ? 1 : 0)}`;
+    const fmt = (c) => heatText(c.change, isPoints(k));
     return html`<div><div class="ov-heat" style="grid-template-columns:max-content;">${grid(cells, color, fmt, (c) => `${shortNum(c.x)} / ${shortNum(c.y)}: ${fmtRel(c.change)}\nclick for invocations`, gaps)}</div>${legend}<div class="ov-foot" style="text-align:center;">dashed: no valid comparison</div>${focusStrip()}</div>`;
   }
   const sides = [[v.baseLabel, (c) => c.baseline], [variant, (c) => c.variant]];

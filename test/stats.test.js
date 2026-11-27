@@ -1,7 +1,7 @@
 // node --test test/  (npm test)
 import test from "node:test";
 import assert from "node:assert/strict";
-import {invocations, values, stat, profileRow, fmtPct, heatBound, flagged, flagNotes, wholeMetric} from "../src/components/stats.js";
+import {invocations, values, stat, profileRow, fmtPct, heatBound, flagged, flagNotes, wholeMetric, heatText, inkOn} from "../src/components/stats.js";
 
 const OLLY_BAD = "olly: stats_reliable is false (runtime events lost)";
 const metric = (name, value, source, invalid) => ({ name, value, unit: "", source, layer: 1, ...(invalid ? { invalid } : {}) });
@@ -102,4 +102,13 @@ test("a metric with no valid value in the run is reported once, not per benchmar
   assert.deepEqual(flagNotes(flagged(ms, whole), "b", ["A"]), [`1 invocation excluded (${OLLY_BAD})`]);
   ms.push(rec("B", 0, { wall: 1, instr: 1, extra: [metric("minor_words", 1, "olly")] }));
   assert.equal(wholeMetric(ms).size, 0); // valid on another config: flagged per benchmark instead
+});
+
+test("heatmap text: x/÷ beyond x10, and ink readable on the cell", () => {
+  assert.equal(heatText(15087), "×152");
+  assert.equal(heatText(-95), "÷20");
+  assert.equal(heatText(-26.4), "-26");
+  assert.equal(heatText(2.5, true), "+2.5");
+  assert.equal(inkOn("rgb(165, 0, 38)"), "white");
+  assert.equal(inkOn("#e4e4e1"), "#222");
 });
