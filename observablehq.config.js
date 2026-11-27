@@ -13,9 +13,6 @@ export default {
     { name: "Overview", path: "/index" },
     { name: "Comparisons", path: "/comparisons" },
     { name: "Absolute values", path: "/absolute" },
-    { name: "Parameter sweeps", path: "/sweep" },
-    { name: "Sweep curves", path: "/curves" },
-    { name: "Space × time tradeoff", path: "/tradeoff" },
   ],
   toc: true,
 };

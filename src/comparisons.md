@@ -22,9 +22,8 @@ const cmps = B.comparisons(manifest);
 const m = O.model(experiment, cell, benches);
 const suites = new Map((manifest.benchmarks ?? []).map((b) => [b.name, b.suite]));
 const suiteOf = (b) => suites.get(b) ?? "";
-const measured = new Set(measurements.flatMap((r) => r.metrics.filter((x) => !x.invalid).map((x) => x.name)));
-const metricsShown = W.GROUPS.flatMap(([, ks]) => ks).filter((k) => ["ipc", "cores"].includes(k) ? (k === "ipc" ? measured.has("instructions") && measured.has("cycles") : measured.has("cpu_time") && measured.has("wall_time")) : measured.has(k));
-const objectives = (experiment.metrics?.length ? experiment.metrics : [O.WALL, O.RSS]).filter((k) => measured.has(k));
+const metricsShown = B.shownMetrics(measurements);
+const objectives = (experiment.metrics?.length ? experiment.metrics : [O.WALL, O.RSS]).filter((k) => metricsShown.includes(k));
 const fromURL = W.readURL(m);
 const whole = B.wholeMetric(measurements);
 const fl = B.flagged(measurements, whole);
@@ -69,7 +68,7 @@ if (v && bench == null) {
 ```
 
 ```js
-if (v && bench) W.writeURL(sel, bench);
+if (v && bench) W.writeURL(sel, bench, metric);
 ```
 
 ```js
@@ -84,7 +83,7 @@ if (v) {
 ```
 
 ```js
-const metric = Mutable(objectives[0]);
+const metric = Mutable(metricsShown.includes(fromURL.metric) ? fromURL.metric : objectives[0]);
 const setMetric = (k) => (metric.value = k);
 ```
 

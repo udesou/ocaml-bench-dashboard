@@ -3,8 +3,8 @@
 import * as Plot from "npm:@observablehq/plot";
 import * as Inputs from "npm:@observablehq/inputs";
 import {html} from "npm:htl";
-import {METRICS, MORE_METRICS, ALL_METRICS, GC_METRICS, metricLabel, metricUnit, median, flagged, flagNotes, wholeMetric} from "./stats.js";
-export {METRICS, MORE_METRICS, ALL_METRICS, GC_METRICS, metricLabel, metricUnit, median, flagged, flagNotes, wholeMetric};
+import {METRICS, MORE_METRICS, ALL_METRICS, GC_METRICS, metricLabel, metricUnit, median, flagged, flagNotes, wholeMetric, shownMetrics} from "./stats.js";
+export {METRICS, MORE_METRICS, ALL_METRICS, GC_METRICS, metricLabel, metricUnit, median, flagged, flagNotes, wholeMetric, shownMetrics};
 
 // Status palette (fixed, colorblind-checked). Lower is better for all our
 // metrics, so negative Δ = improvement (green).

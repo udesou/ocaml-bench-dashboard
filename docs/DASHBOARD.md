@@ -36,6 +36,19 @@ Metrics declared in `experiment.yml` are coloured green or red; the others are g
 
 A metric that is invalid on every invocation of a config, for the same reason (e.g. a runtime release's bug), is not shown on either page; a line under the title gives the reason.
 
+## Absolute values
+
+One metric's median per benchmark and configuration, over valid invocations. There is no baseline, no ratio and no aggregate across benchmarks.
+
+- *Columns*: every configuration when there are at most 6, otherwise one varying dimension; the other dimensions are pinned. The default is the first view's dimension. A configuration is labelled by what differs from the dimensions' defaults (e.g. `+flambda`).
+- A cell's tooltip gives the invocation count and range. A red **!** marks excluded invocations, and – a configuration that was not measured.
+- Clicking a benchmark opens it in Comparisons with the same metric.
+
+Downloads:
+
+- **Run data**: the contract artifacts and `experiment.yml` the dashboard was built from, unchanged, invalid values included. Unzipped into a directory, they rebuild the dashboard with `BENCH_RUN_DIR=<dir> npm run build`.
+- **Current table**: the medians shown, in the contract's units, with the configuration's dimensions, invocation counts, a status (`valid`, `partial`, `invalid`, `not_measured`) and the exclusion reasons.
+
 ## Statistics
 
 **One benchmark at one setting**

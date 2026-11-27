@@ -94,23 +94,18 @@ it to a registry (GHCR, since the repo is on GitHub) or ship a tarball with
 
 ## What you see
 
-Six pages (sidebar nav):
+Three pages (sidebar nav):
 
 - **Overview**: one comparison at a time, picked from the run's `experiment.yml`
   views: a summary per metric, the change at each matched setting, the best
   observed settings, the benchmarks that change most, and a space x time
-  scatter. See [docs/DASHBOARD.md](docs/DASHBOARD.md).
-- **Comparisons**: per-benchmark changes between any two configurations.
-- **Absolute values**: raw per-benchmark medians per runtime, no baseline.
-- **Parameter sweeps**: heatmap of a metric across two swept GC parameters
-  (`minor_heap` by `space_overhead`, say), for sweep runs.
-- **Sweep curves**: one metric's response to one swept parameter, a line per
-  runtime, optionally faceted by a second parameter.
-- **Space x time tradeoff**: a space metric against a time metric, one point per
-  configuration, with each runtime's **Pareto frontier**; plus a cost/benefit
-  quadrant of delta-space vs delta-time per parameter point. Parameters can be
-  traced, faceted, pinned or left open, and a `★ all benchmarks` mode aggregates
-  the suite (per-benchmark normalized geomean over a balanced benchmark set).
+  scatter.
+- **Comparisons**: one benchmark at a time for the same selection: the change
+  in every metric, and the measurements across the view's configurations.
+- **Absolute values**: the measured medians per benchmark and configuration,
+  with no baseline, and downloads of the run's data and of the table.
+
+See [docs/DASHBOARD.md](docs/DASHBOARD.md).
 
 The charts are [Observable Plot](https://observablehq.com/plot/) calls in `src/`
 (shared helpers in `src/components/bench.js`); edit those to change or add views.
@@ -136,8 +131,7 @@ running-ng run ──▶ contract artifacts ──▶ ingestor ──▶ dashboa
 lib/schema/        the data contract: types (contract.ml) + registries (registry.ml)
 tools/             gen_schema.ml / gen_vocab.ml  → schema/json/{*.schema.json, vocab.json}
 ingest/            contract-only ingestor (validate + merge)
-src/               the dashboard: index.md (overview), absolute.md, sweep.md,
-                   curves.md, tradeoff.md
+src/               the dashboard: index.md (overview), comparisons.md, absolute.md
 src/components/    bench.js: shared data + chart helpers used by the pages
 scripts/adapt.sh   producer step: native contract as-is, else `running adapt` → ./contract
 scripts/package-image.sh   build dist/ and wrap it in an nginx image

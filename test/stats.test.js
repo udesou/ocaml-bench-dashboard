@@ -90,17 +90,16 @@ test("heatmap colours saturate at most at x2, and report what is beyond", () => 
   assert.ok(!small.saturated(-6.2));
 });
 
-test("a reason on every value of a metric is reported for the run, not per benchmark", () => {
+test("a metric with no valid value in the run is reported once, not per benchmark", () => {
   const BUG = "OCaml 5.5.0 reports minor allocation in bytes";
-  const ms = [rec("A", 0, { wall: 1, instr: 1, ollyBad: OLLY_BAD }), rec("A", 1, { wall: 1, instr: 1 }), rec("B", 0, { wall: 1, instr: 1 })];
+  const ms = [rec("A", 0, { wall: 1, instr: 1, ollyBad: OLLY_BAD }), rec("A", 1, { wall: 1, instr: 1 }), rec("A", 2, { wall: 1, instr: 1 })];
   ms[0].metrics.push(metric("minor_words", 8, "olly", OLLY_BAD));
   ms[1].metrics.push(metric("minor_words", 8, "olly", BUG));
-  ms[2].metrics.push(metric("minor_words", 1, "olly"));
-  const whole = wholeMetric(ms); // invocation 0's minor_words has olly's reason instead
-  assert.deepEqual([...whole.keys()], [BUG]);
+  ms[2].metrics.push(metric("minor_words", 8, "olly", BUG));
+  const whole = wholeMetric(ms);
+  assert.deepEqual([...whole.keys()], [BUG]); // the reason for most of its values
   assert.deepEqual([...whole.get(BUG)], ["minor_words"]);
   assert.deepEqual(flagNotes(flagged(ms, whole), "b", ["A"]), [`1 invocation excluded (${OLLY_BAD})`]);
-  ms[2].metrics.at(-1).invalid = undefined;
-  ms[1].metrics.at(-1).invalid = undefined;
-  assert.equal(wholeMetric(ms).size, 0); // a valid value of minor_words on A
+  ms.push(rec("B", 0, { wall: 1, instr: 1, extra: [metric("minor_words", 1, "olly")] }));
+  assert.equal(wholeMetric(ms).size, 0); // valid on another config: flagged per benchmark instead
 });

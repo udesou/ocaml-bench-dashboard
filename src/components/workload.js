@@ -82,7 +82,8 @@ const fmtPP = (d) => `${d > 0 ? "+" : d < 0 ? "−" : ""}${Math.abs(d).toFixed(1
 // measurements below; `full range` is the card's own toggle.
 export function profile(inv, bench, cs, objectives, { width, metric, onMetric, whole = new Map() }) {
   // A metric invalid for the whole run is noted once on the page, not listed here.
-  const shown = (r) => !r.missing || (r.dropped && ![...r.whys].every((w) => whole.has(w)));
+  const hidden = new Set([...whole.values()].flatMap((ks) => [...ks]));
+  const shown = (r) => !hidden.has(r.k) && (!r.missing || r.dropped);
   const rows = GROUPS.map(([g, ks]) => [g, ks.map((k) => profileRow(inv, bench, cs, k)).filter(shown)]).filter(([, rs]) => rs.length);
   const box = html`<div></div>`;
   const toggle = html`<label class="ov-toggle"><input type="checkbox"> full range</label>`;
@@ -366,14 +367,15 @@ export function readURL(m) {
   const v = m[vi];
   const variant = v.variants.includes(p.get("variant")) ? p.get("variant") : null;
   const group = v.groups.some((g) => g.key === p.get("setting")) ? p.get("setting") : null;
-  return { vi, variant, group, bench: p.get("bench") };
+  return { vi, variant, group, bench: p.get("bench"), metric: p.get("metric") };
 }
 
-export function query(sel, bench) {
+export function query(sel, bench, metric) {
   const p = new URLSearchParams({ view: sel.vi, variant: sel.variant });
   if (sel.group != null) p.set("setting", sel.group);
   if (bench) p.set("bench", bench);
+  if (metric) p.set("metric", metric);
   return "?" + p;
 }
 
-export const writeURL = (sel, bench) => history.replaceState(null, "", query(sel, bench) + location.hash);
+export const writeURL = (sel, bench, metric) => history.replaceState(null, "", query(sel, bench, metric) + location.hash);

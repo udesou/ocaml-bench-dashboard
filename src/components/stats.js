@@ -89,23 +89,26 @@ export const GC_METRICS = ["gc_overhead", "gc_time", "major_collections", "minor
 export const metricLabel = (name) => ALL_METRICS.find((m) => m.name === name)?.label ?? name;
 export const metricUnit = (name) => ALL_METRICS.find((m) => m.name === name)?.unit ?? null;
 
-// Reasons behind a metric being invalid on every value of each config they
-// touch (e.g. a runtime release's bug), whatever other reasons share those
-// values: reason -> set of metric names. These are a property of the run, not
-// of single invocations.
+// Metrics with no valid value anywhere in the run, each under the reason
+// given for most of its values: reason -> set of metric names. These are a
+// property of the run (e.g. a runtime release's bug), reported once rather
+// than per benchmark.
 export function wholeMetric(measurements) {
-  const valid = new Set(), hit = new Map();
+  const valid = new Set(), counts = new Map();
   for (const m of measurements)
     for (const mt of m.metrics) {
-      const key = m.config.config_id + " " + mt.name;
-      if (!mt.invalid) { valid.add(key); continue; }
-      let h = hit.get(mt.invalid);
-      if (!h) hit.set(mt.invalid, (h = new Set()));
-      h.add(key);
+      if (!mt.invalid) { valid.add(mt.name); continue; }
+      let c = counts.get(mt.name);
+      if (!c) counts.set(mt.name, (c = new Map()));
+      c.set(mt.invalid, (c.get(mt.invalid) ?? 0) + 1);
     }
   const out = new Map();
-  for (const [reason, keys] of hit)
-    if ([...keys].every((k) => !valid.has(k))) out.set(reason, new Set([...keys].map((k) => k.split(" ")[1])));
+  for (const [k, c] of counts) {
+    if (valid.has(k)) continue;
+    const reason = [...c].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+    if (!out.has(reason)) out.set(reason, new Set());
+    out.get(reason).add(k);
+  }
   return out;
 }
 
@@ -116,7 +119,7 @@ export function flagged(measurements, whole = new Map()) {
   const out = new Map();
   for (const m of measurements)
     for (const mt of m.metrics) {
-      if (!mt.invalid || whole.has(mt.invalid)) continue;
+      if (!mt.invalid || whole.get(mt.invalid)?.has(mt.name)) continue;
       let b = out.get(m.benchmark.name);
       if (!b) out.set(m.benchmark.name, (b = new Map()));
       let s = b.get(mt.invalid);
@@ -145,6 +148,12 @@ export const GROUPS = [
   ["GC", ["gc_time", "minor_collections", "major_collections", "minor_words", "major_words"]],
   ["GC shares", ["gc_overhead", "promoted_pct"]],
 ];
+// Metrics with at least one valid value in the run (derived ones when their
+// inputs have), in GROUPS order.
+export function shownMetrics(measurements) {
+  const ok = new Set(measurements.flatMap((r) => r.metrics.filter((x) => !x.invalid).map((x) => x.name)));
+  return GROUPS.flatMap(([, ks]) => ks).filter((k) => (DERIVED[k] ? DERIVED[k].of.every((i) => ok.has(i)) : ok.has(k)));
+}
 export const unitOf = (k) => (DERIVED[k] ? "ratio" : metricUnit(k));
 export const isPoints = (k) => unitOf(k) === "%";
 const zeroOk = (k) => ["count", "words"].includes(unitOf(k)) || isPoints(k);
@@ -236,7 +245,7 @@ export function profileRow(inv, bench, cs, k) {
   const ok = per.filter((p) => !p.s.missing);
   const dropped = per.reduce((s, p) => s + p.s.dropped, 0);
   const flags = flagLines(per.flatMap((p) => p.s.why));
-  const row = { k, dropped, flags, whys: new Set(per.flatMap((p) => p.s.why)), settings: ok.length, total: cs.length };
+  const row = { k, dropped, flags, settings: ok.length, total: cs.length };
   if (!ok.length) return { ...row, missing: true };
   const mb = isPoints(k) ? mean(ok.map((p) => p.s.mb)) : geomean(ok.map((p) => p.s.mb).filter((x) => x > 0)) ?? 0;
   const mv = isPoints(k) ? mean(ok.map((p) => p.s.mv)) : geomean(ok.map((p) => p.s.mv).filter((x) => x > 0)) ?? 0;

@@ -505,7 +505,7 @@ export function bestSettings(exp, m, sel, cell, benches) {
     <table class="ov-best"><thead><tr><th></th><th>${METRIC_NAMES[WALL]}</th><th>${METRIC_NAMES[RSS]}</th><th></th></tr></thead><tbody>
       ${direct.rows.map(([label, a, b, sub]) => html`<tr><th>${label}</th><td>${val(geo(a, b, WALL))}</td><td>${val(geo(a, b, RSS))}</td><td class="ov-cellsub">${sub}</td></tr>`)}
     </tbody></table>` : ""}
-    <div class="ov-foot">Pareto-optimal settings: ${sides.map((f) => `${f.label} ${f.pareto.length}`).join(" · ")} · <a href="./tradeoff">Space × time tradeoff →</a></div>
+    <div class="ov-foot">Pareto-optimal settings: ${sides.map((f) => `${f.label} ${f.pareto.length}`).join(" · ")}</div>
   </div>`;
 }
 

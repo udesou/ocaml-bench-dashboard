@@ -4,6 +4,7 @@ toc: false
 
 ```js
 const measurements = await FileAttachment("data/measurements.json").json();
+const build = await FileAttachment("data/build.json").json();
 const manifest = await FileAttachment("data/manifest.json").json();
 const experiment = await FileAttachment("data/experiment.json").json();
 import * as B from "./components/bench.js";
@@ -143,6 +144,7 @@ const runMeta = [
   ["Run", manifest.run_id],
   ["Created", manifest.created_at],
   ["Produced by", manifest._produced_by],
+  ["Dashboard", `${build.commit}${build.dirty ? " (modified)" : ""} · contract ${build.schema_version}`],
   ["Tools", Object.entries(manifest.tool_versions ?? {}).map(([t, v]) => `${t} ${v}`).join(" · ") || null],
 ].filter(([, v]) => v != null && v !== "");
 const kv = (pairs) => html`<dl style="display:grid; grid-template-columns:auto 1fr; gap:.15rem 1rem; margin:.4rem 0 0;">
