@@ -76,6 +76,7 @@ short and current. `README.md` is the human overview; the authoritative spec is
   (the copy is read-only, so a plain `cp` fails).
 - `dune exec tools/gen_schema.exe -- schema/json` / `gen_vocab.exe` after any
   `lib/schema` change; `dune exec test/smoke.exe` to sanity-check.
+- `npm test`: node tests for the dashboard statistics (`src/components/stats.js`).
 - `opam pin add -y -k path bench-contract .` so the running-ng adapter can depend
   on it.
 - Viz: `npm install`; `npm run dev` (preview) / `npm run build` (static → `dist/`).

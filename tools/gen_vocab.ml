@@ -51,6 +51,11 @@ let vocab : Yojson.Safe.t =
       ("perf_event_map", str_map R.perf_event_map);
       ("dimension_of_modifier", dimension_of_modifier);
       ("olly_output_version_supported", `List (List.map (fun i -> `Int i) R.olly_output_version_supported));
+      ( "runtime_metric_bugs",
+        `List
+          (List.map
+             (fun (v, ms, why) -> obj [ ("version", str v); ("metrics", `List (List.map str ms)); ("reason", str why) ])
+             R.runtime_metric_bugs) );
       ( "tool_supported_versions",
         obj (List.map (fun (t, vs) -> (t, `List (List.map str vs))) R.tool_supported_versions) );
     ]

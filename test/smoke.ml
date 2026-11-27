@@ -23,8 +23,8 @@ let m : Contract.measurement =
     config = { config_id };
     invocation = 3;
     metrics =
-      [ { name = "wall_time"; value = 13.02; unit_ = "s"; source = "olly"; layer = 1 };
-        { name = "instructions"; value = 2.09e11; unit_ = "count"; source = "perf"; layer = 3 } ];
+      [ { name = "wall_time"; value = 13.02; unit_ = "s"; source = "olly"; layer = 1; invalid = None };
+        { name = "instructions"; value = 2.09e11; unit_ = "count"; source = "perf"; layer = 3; invalid = None } ];
     raw_ref = [ ("olly", "olly_cpdf_scale.….json#L3") ] }
 
 let () =

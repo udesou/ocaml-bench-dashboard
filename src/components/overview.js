@@ -12,6 +12,8 @@
 import * as Plot from "npm:@observablehq/plot";
 import {html} from "npm:htl";
 import {THRESHOLD, quantile, compare, constantDims, valueLabel, viewGroups, viewTitle} from "./views.js";
+import {fmtPct, familyClass, heatBound, label} from "./stats.js";
+export {fmtPct, familyClass};
 
 export const WALL = "wall_time";
 export const RSS = "max_rss";
@@ -22,10 +24,7 @@ const T = THRESHOLD * 100;
 const FEW = 5; // fewer benchmarks than this: summarise over settings instead
 
 const pct = (r) => (r - 1) * 100;
-export const fmtPct = (r, digits = 1) => {
-  const p = pct(r);
-  return `${p > 0 ? "+" : p < 0 ? "−" : "±"}${Math.abs(p).toFixed(digits)}%`;
-};
+
 const geomean = (xs) => (xs.length ? Math.exp(xs.reduce((s, x) => s + Math.log(x), 0) / xs.length) : null);
 const bin = (cls) => (cls === "better" || cls === "worse" ? cls : "other");
 const sizeClass = (g) => (g == null || Math.abs(pct(g)) < T ? "other" : g < 1 ? "better" : "worse");
@@ -79,17 +78,6 @@ export function model(exp, cell, benches) {
   });
 }
 
-// Over settings, a benchmark is better (worse) when its geomean change is
-// large and it is clearly better (worse) in most settings. Large otherwise is
-// noisy when no setting is clear, mixed when some are; most settings clearly
-// one way but under the threshold overall is small.
-function familyClass(ratio, better, worse, n) {
-  const large = Math.abs(pct(ratio)) >= T;
-  if (large && ratio < 1 && better > n / 2) return "better";
-  if (large && ratio > 1 && worse > n / 2) return "worse";
-  if (large) return better + worse === 0 ? "noisy" : "mixed";
-  return better > n / 2 || worse > n / 2 ? "small" : "neutral";
-}
 
 // A selection {vi, variant, group}: group null means all the view's settings.
 // Per-benchmark rows either way: one comparison's, or each benchmark's geomean
@@ -197,7 +185,12 @@ export function varyingDims(exp) {
 
 const range = (d) => `${shortNum(d.present[0])} – ${shortNum(d.present.at(-1))}${d.units ? ` ${d.units}` : ""}`;
 
-export function header(exp, manifest, benches) {
+// Metrics invalid for the whole run, once per reason.
+export function wholeNote(whole) {
+  return [...whole].map(([reason, ks]) => html`<div class="ov-fixed">Not shown: ${[...ks].map(label).join(", ")}. ${reason}.</div>`);
+}
+
+export function header(exp, manifest, benches, whole = new Map()) {
   const vary = varyingDims(exp);
   const chips = [
     ...vary.map((d) => (d.kind === "boolean" ? `${dimLabel(d)} on/off` : `${d.present.length} ${dimLabel(d)}${d.kind === "numeric" ? " values" : "s"}`)),
@@ -219,6 +212,7 @@ export function header(exp, manifest, benches) {
     <div class="ov-chips">${chips.map((c) => html`<span class="ov-chip">${c}</span>`)}</div>
     <div class="ov-vary">${vary.map((d) => html`<div class="ov-tile"><div class="ov-k">${dimLabel(d)}</div><div>${describe(d)}</div></div>`)}</div>
     ${fixed.length ? html`<div class="ov-fixed">Fixed: ${fixed.map((d) => (d.kind === "categorical" ? `${dimLabel(d)} = ${d.value}` : valueLabel(d, d.value))).join(" · ")}</div>` : ""}
+    ${wholeNote(whole)}
   </div>`;
 }
 
@@ -258,7 +252,7 @@ function metricCard(k, s) {
   </div>`;
 }
 
-export function selectionCard(exp, m, sel, manifest) {
+export function selectionCard(exp, m, sel, manifest, notes = () => []) {
   const s = selected(m, sel);
   const v = m[sel.vi];
   const vary = varyingDims(exp);
@@ -285,37 +279,48 @@ export function selectionCard(exp, m, sel, manifest) {
   return html`<div class="card ov-sel">
     ${head}
     <div class="ov-metrics">${metricCard(WALL, s)}${metricCard(RSS, s)}</div>
-    ${missing(s)}
+    ${missing(s, notes)}
   </div>`;
 }
 
-function missing(s) {
+const cfgsOf = (s) => s.cs.flatMap((c) => [c.baseline, c.variant]);
+
+function missing(s, notes) {
   const parts = ["Geometric mean change"];
   const ex = [...new Map([...s[WALL].excluded, ...s[RSS].excluded].map((e) => [e.benchmark, e])).values()];
   for (const e of ex) parts.push(`${e.benchmark} not compared (${e.reason})`);
   for (const p of s[WALL].partial ?? []) parts.push(`${p} measured`);
   const dropped = s[WALL].dropped + s[RSS].dropped;
   if (dropped) parts.push(`${plural(dropped, "invalid invocation")} excluded`);
-  return html`<div class="ov-foot">${parts.join(" · ")}</div>`;
+  const benches = new Set([...s[WALL].rows, ...s[WALL].excluded].map((r) => r.benchmark));
+  const flagged = [...benches].filter((b) => notes(b, cfgsOf(s)).length);
+  if (flagged.length) parts.push(html`<span class="ov-hover" title=${flagged.map((b) => `${b}: ${notes(b, cfgsOf(s)).join("; ")}`).join("\n")}>Unreliable invocations excluded from ${plural(flagged.length, "benchmark")}</span>`);
+  return html`<div class="ov-foot">${parts.flatMap((p, i) => (i ? [" · ", p] : [p]))}</div>`;
 }
 
 // ---- overall effects of one view, both metrics, clickable ---------------------------------
 
-// Diverging colours beyond the threshold, saturating at the largest change;
-// grey within it. The legend is drawn from the same function.
-function heatScale(cells) {
-  const m = Math.max(T * 2, ...cells.filter((d) => !d.base).map((d) => Math.abs(d.change)));
+// Diverging colours by log ratio (percentage points for percentage metrics),
+// grey within the threshold, saturating at the 90th percentile of the changes
+// (at most x2) so pathological values do not wash out the rest. The legend is drawn
+// from the same function; saturated cells are reported by `saturated`.
+export function heatScale(cells, { points = false } = {}) {
+  const { f, back, m, saturated, anySaturated: anySat } = heatBound(cells.filter((d) => !d.base).map((d) => d.change), { points });
   const sc = Plot.scale({ color: { type: "diverging", scheme: "RdYlGn", reverse: true, domain: [-m, m], pivot: 0 } });
-  const of = (x) => (Math.abs(x) < T ? "#e4e4e1" : sc.apply(x));
+  const grey = (x) => !points && Math.abs(x) < T;
+  const of = (x) => (grey(x) ? "#e4e4e1" : sc.apply(Math.max(-m, Math.min(m, f(x)))));
   const steps = Array.from({ length: 120 }, (_, i) => -m + (2 * m * i) / 120);
-  const fmt = (x) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x) < 10 ? +Math.abs(x).toFixed(1) : Math.round(Math.abs(x))}%`;
+  const pct = (x) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x) < 10 ? +Math.abs(x).toFixed(1) : Math.round(Math.abs(x))}${points ? " pp" : "%"}`;
+  const fmt = (y) => (Math.abs(y) >= m * 0.999 && anySat ? (y < 0 ? "≤" : "≥") : "") + pct(back(y));
+  const tT = points ? [] : [Math.log1p(-T / 100), Math.log1p(T / 100)];
   const legend = Plot.plot({
-    width: 280, height: 44, marginTop: 4, marginBottom: 22, marginLeft: 16, marginRight: 16, style: STYLE,
-    x: { domain: [-m, m], ticks: T / m > 0.2 ? [-m, -T, T, m] : [-m, 0, m], tickFormat: fmt, tickSize: 4, label: null },
+    width: 300, height: 44, marginTop: 4, marginBottom: 22, marginLeft: 24, marginRight: 24, style: STYLE,
+    x: { domain: [-m, m], ticks: !points && tT[1] / m > 0.2 ? [-m, ...tT, m] : [-m, 0, m], tickFormat: fmt, tickSize: 4, label: null },
     y: { axis: null },
-    marks: [Plot.rectX(steps, { x1: (x) => x, x2: (x) => x + (2 * m) / 120 + 0.01, y1: 0, y2: 1, fill: of })],
+    marks: [Plot.rectX(steps, { x1: (y) => y, x2: (y) => y + (2 * m) / 120 + 0.0001, y1: 0, y2: 1, fill: (y) => of(back(y)) })],
   });
-  return { color: (d) => (d.base ? "transparent" : of(d.change)), legend: html`<div class="ov-legend">${legend}<span>grey: within ±${T}% · lower is better</span></div>` };
+  const note = points ? "percentage points · lower is better" : `grey: within ±${T}% · lower is better${anySat ? " · bold: beyond the scale" : ""}`;
+  return { color: (d) => (d.base ? "transparent" : of(d.change)), saturated, legend: html`<div class="ov-legend">${legend}<span>${note}</span></div>` };
 }
 
 const isSel = (sel, c) => c && c.variantLabel === sel.variant && (sel.group == null || c.groupKey === sel.group);
@@ -340,7 +345,7 @@ function heatmaps(exp, v, metric, sel, onPick, { width }) {
   if (!shape.byVariant)
     for (const panel of new Set(cells.map((d) => d.panel)))
       cells.push({ panel, x: v.view.baseline[shape.x], y: v.view.baseline[shape.y], change: 0, base: true });
-  const { color, legend } = heatScale(cells);
+  const { color, legend, saturated } = heatScale(cells);
   const xs = [...new Set(cells.map((d) => d.x))].sort((a, b) => a - b);
   const ys = [...new Set(cells.map((d) => d.y))].sort((a, b) => a - b);
   const panels = [...new Set(cells.map((d) => d.panel))];
@@ -357,7 +362,7 @@ function heatmaps(exp, v, metric, sel, onPick, { width }) {
         Plot.cell(data, { x: "x", y: "y", fill: color,
           stroke: (d) => (d.base ? "currentColor" : isSel(sel, d.c) && (sel.group != null || !shape.byVariant) ? "#1f5fd1" : "none"),
           strokeWidth: (d) => (d.base ? 1.5 : 3) }),
-        Plot.text(data, { x: "x", y: "y", fontSize: cellW >= 48 ? 12 : 11, text: (d) => (d.base ? "default" : `${d.change > 0 ? "+" : ""}${d.change.toFixed(Math.abs(d.change) < 10 ? 1 : 0)}`) }),
+        Plot.text(data, { x: "x", y: "y", fontSize: cellW >= 48 ? 12 : 11, fontWeight: (d) => (!d.base && saturated(d.change) ? 700 : 400), text: (d) => (d.base ? "default" : `${d.change > 0 ? "+" : ""}${d.change.toFixed(Math.abs(d.change) < 10 ? 1 : 0)}`) }),
         Plot.tip(data.filter((d) => !d.base), Plot.pointer({ x: "x", y: "y",
           title: (d) => `${d.c.variantLabel} vs ${v.baseLabel}${d.c.group ? `\n${d.c.group}` : ""}\n${fmtPct(1 + d.change / 100, 2)} geomean over ${plural(d.c[metric].rows.length, "benchmark")}\nclick to select` })),
       ],
@@ -509,10 +514,12 @@ export function bestSettings(exp, m, sel, cell, benches) {
 const tag = (cls) => (cls === "better" || cls === "worse" ? "" : html`<span class="ov-tag">${TAG[cls] ?? cls}</span>`);
 const TITLES = { [WALL]: ["Largest speedups", "Largest slowdowns"], [RSS]: ["Largest RSS reductions", "Largest RSS increases"] };
 
-export function workloads(exp, m, sel, suiteOf, { width, k = 5 }) {
+export function workloads(exp, m, sel, suiteOf, { width, k = 5, open = null, notes = () => [] }) {
   const s = selected(m, sel);
   const v = m[sel.vi];
   const sc = scatter(scatterPoints(exp, s, suiteOf), { width: width - 40 });
+  // a row opens that benchmark (or, with few benchmarks, that setting) in Comparisons
+  sc.open = open && ((id, named) => open(named ? { bench: id } : { group: id }));
   const caption = s.few
     ? `One point per setting (${s[WALL].rows.map((r) => r.benchmark).join(", ")}).`
     : `One point per benchmark${s.family ? ", geomean across settings" : ""}.`;
@@ -527,7 +534,7 @@ export function workloads(exp, m, sel, suiteOf, { width, k = 5 }) {
   const rankBy = html`<select><option value=${WALL}>Wall time</option><option value=${RSS}>Peak RSS</option></select>`;
   const how = html`<select><option value="aggregate">Aggregate change across settings</option><option value="any">Largest change at any setting</option><option value="spread">Sensitivity to settings</option></select>`;
   const slot = html`<div></div>`;
-  const draw = () => slot.replaceChildren(s.few ? configTables(exp, s, rankBy.value, sc, k) : benchTables(s, rankBy.value, s.family ? how.value : "aggregate", sc, suiteOf, k));
+  const draw = () => slot.replaceChildren(s.few ? configTables(exp, s, rankBy.value, sc, k) : benchTables(s, rankBy.value, s.family ? how.value : "aggregate", sc, suiteOf, k, (b) => notes(b, cfgsOf(s))));
   rankBy.onchange = draw;
   how.onchange = draw;
   draw();
@@ -539,11 +546,12 @@ export function workloads(exp, m, sel, suiteOf, { width, k = 5 }) {
   </div>`;
 }
 
-function rowsTable(cols, rows, hl, named = true) {
+function rowsTable(cols, rows, sc, named = true) {
   return html`<table class="ov-list"><thead><tr>${cols.map((c) => html`<th>${c}</th>`)}</tr></thead><tbody>${rows.map(([id, cells]) => {
     const tr = html`<tr>${cells.map((c, i) => html`<td class=${i === 0 && named ? "ov-bench" : ""}>${c}</td>`)}</tr>`;
-    tr.addEventListener("mouseenter", () => hl(id));
-    tr.addEventListener("mouseleave", () => hl(null));
+    tr.addEventListener("mouseenter", () => sc.highlight(id));
+    tr.addEventListener("mouseleave", () => sc.highlight(null));
+    if (sc.open) { tr.style.cursor = "pointer"; tr.title = "open in Comparisons"; tr.addEventListener("click", () => sc.open(id, named)); }
     return tr;
   })}</tbody></table>`;
 }
@@ -567,12 +575,17 @@ function paged(xs, k, render) {
 
 const colour = (r) => html`<span class=${r < 1 ? "ov-better" : r > 1 ? "ov-worse" : ""}>${fmtPct(r)}</span>`;
 
-function benchTables(s, metric, how, sc, suiteOf, k) {
+// The red !: partial coverage and invocations excluded as unreliable.
+export function bang(lines) {
+  return lines.length ? html`<span class="ov-partial" title=${lines.join("\n")}>!</span>` : "";
+}
+
+function benchTables(s, metric, how, sc, suiteOf, k, notes) {
   const other = metric === WALL ? RSS : WALL;
   const otherOf = new Map(s[other].rows.map((r) => [r.benchmark, r]));
   const rows = s[metric].rows;
   const total = s.cs.length;
-  const name = (r) => html`${r.benchmark}${r.settings < total ? html`<span class="ov-partial" title=${`measured in ${r.settings} of ${total} settings`}>!</span>` : ""}<span class="ov-suite">${suiteOf(r.benchmark)}</span>`;
+  const name = (r) => html`${r.benchmark}${bang([...(r.settings < total ? [`measured in ${r.settings} of ${total} settings`] : []), ...notes(r.benchmark)])}<span class="ov-suite">${suiteOf(r.benchmark)}</span>`;
   const both = (r, x) => {
     const o = otherOf.get(r.benchmark);
     const mine = html`<b>${colour(x)}</b>`, theirs = o ? colour(o.ratio) : "";
@@ -587,7 +600,7 @@ function benchTables(s, metric, how, sc, suiteOf, k) {
     const top = [...rows].sort((a, b) => b.hi.ratio / b.lo.ratio - a.hi.ratio / a.lo.ratio);
     return html`<div style="margin-bottom:1rem;">${card(`Most sensitive to settings (${METRIC_NAMES[metric].toLowerCase()})`, paged(top, 2 * k, (rs) => rowsTable(
       ["", "lowest", "at", "highest", "at", "geomean"],
-      rs.map((r) => [r.benchmark, [name(r), colour(r.lo.ratio), r.lo.c.group, colour(r.hi.ratio), r.hi.c.group, colour(r.ratio)]]), sc.highlight)))}</div>`;
+      rs.map((r) => [r.benchmark, [name(r), colour(r.lo.ratio), r.lo.c.group, colour(r.hi.ratio), r.hi.c.group, colour(r.ratio)]]), sc)))}</div>`;
   }
   const key = (r, dir) => (how === "any" ? (dir < 0 ? r.lo : r.hi).ratio : r.ratio);
   const list = (dir) => rows.filter((r) => (dir < 0 ? key(r, dir) < 1 : key(r, dir) > 1))
@@ -602,7 +615,7 @@ function benchTables(s, metric, how, sc, suiteOf, k) {
     return [r.benchmark, s.family
       ? [name(r), ...both(r, r.ratio), r.better, r.worse, tag(r.cls)]
       : [name(r), ...both(r, r.ratio), html`<span title="min(variant)/max(baseline) … max(variant)/min(baseline)">${fmtPct(r.lo, 0)} … ${fmtPct(r.hi, 0)}</span>`, tag(r.cls)]];
-  }), sc.highlight) : html`<p class="ov-muted">None.</p>`);
+  }), sc) : html`<p class="ov-muted">None.</p>`);
   const imp = list(-1), reg = list(1);
   const [lo, hi] = TITLES[metric];
   return html`<div>
@@ -635,7 +648,7 @@ function configTables(exp, s, metric, sc, k) {
   const cols = () => [...dims.map((d) => html`<span class="ov-colh">${short(d)}</span>`), "wall", "RSS", "range", ""];
   const best = st.filter((x) => x.ratio < 1).sort((a, b) => a.ratio - b.ratio);
   const worst = st.filter((x) => x.ratio > 1).sort((a, b) => b.ratio - a.ratio);
-  const t = (xs) => (xs.length ? paged(xs, k, (page) => rowsTable(cols(), page.map((x) => [x.c.groupKey, cells(x)]), sc.highlight, false)) : html`<p class="ov-muted">None.</p>`);
+  const t = (xs) => (xs.length ? paged(xs, k, (page) => rowsTable(cols(), page.map((x) => [x.c.groupKey, cells(x)]), sc, false)) : html`<p class="ov-muted">None.</p>`);
   const [lo, hi] = TITLES[metric];
   return html`<div class="grid grid-cols-2" style="gap:1rem; margin:0 0 1rem;">
       <div class="card ov-card"><div class="ov-card-t">${lo}</div>${t(best)}</div>

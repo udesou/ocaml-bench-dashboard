@@ -149,6 +149,16 @@ olly's `cpu_time` is the sum of each domain's lifetime, not CPU time used: an
 idle or blocked domain still counts, and `gc_overhead` (`gc_time / cpu_time`)
 inherits this. For a single-domain program it is close to `wall_time`.
 
+A metric may carry `invalid` (1.1): the reason the producer considers the value wrong. Consumers exclude it but keep it for display. Producers set it when:
+
+- olly reports `stats_reliable: false` (runtime events were lost): every olly metric of that invocation. Older olly output has no such field; a non-positive `wall_time` is treated the same way.
+- running-ng reports `perf_incomplete` (perf task-clock below 80% of the rusage user + system time, i.e. threads were missed): every perf metric of that invocation. Legacy sidecars do not keep this flag.
+- the runtime release is listed in `Registry.runtime_metric_bugs` for that metric (e.g. OCaml 5.5.0 reports minor allocation in bytes). Only release versions match: a runtime built from a commit records no version.
+
+Time metrics in nanoseconds are converted from the `unit` that perf reports with each counter: `msec` × 10⁶, `usec` × 10³, `ns` or `nsec` as is. An empty unit is taken as nanoseconds (older perf). A counter with an unknown unit is dropped.
+
+An *invalid* value (the tool or runtime reported it wrongly, per invocation) is distinct from an *execution failure* (the benchmark did not run to completion). The contract does not represent failures yet; native emission currently drops the invocation. A wrong value caused by a bug in a producer is fixed in the producer and in the stored data, not flagged.
+
 ### Run manifest `[output]` — `Contract.manifest`
 One per run: structured machine + `tool_versions`, the config descriptors that
 ran, the declared dimensions, `builds`, advisory `_produced_by`, and deprecated
@@ -222,6 +232,9 @@ that only observes the run (counters, olly, memtrace, CPU pinning) declares
 ### Add a view field
 1. `lib/schema/contract.ml`: extend `experiment` (the view type) and docs/EXPERIMENTS.md section 3. Optional fields need no bump.
 2. Then: the dashboard's views engine handles it.
+
+### A runtime release reports a metric wrongly
+Add `(version, metrics, reason)` to `runtime_metric_bugs` in `lib/schema/registry.ml`, naming the upstream fix in the reason, and regenerate `vocab.json` and running-ng's `vocab.py`. Both producers then mark those metrics `invalid` for configs on that release. Stored contracts can be brought in line by re-adapting them.
 
 ### A breaking change in an external tool (olly / perf output format)
 1. `lib/schema/registry.ml`: update the affected map to the new field layout, and bump the tool's entry in `tool_supported_versions`.

@@ -23,13 +23,28 @@ Every section is about that selection:
 
 With fewer than 5 benchmarks, the summary counts settings instead of benchmarks, and *Notable workloads* becomes *Notable configurations*.
 
+## Comparisons
+
+Comparisons shows one benchmark at a time, for the selection made on the Overview (*Compare by*, *Variant*, *Setting*, carried in the URL). Clicking a row of *Notable workloads* opens it.
+
+- **Benchmarks**: every benchmark, grouped by suite, with its change in the primary metrics. A suite with a single benchmark is shown as that benchmark. A red **!** marks invocations excluded as invalid, or settings where it was not measured.
+- **Metric profile**: the change in every metric, grouped by Time, Execution, Memory and GC. Each bar is drawn on a log scale, bounded at ×4 unless *Full range* is on. Behind it is the setting range (across settings) or the invocation range (one setting). Bars beyond the bound end in an arrow. Clicking a row selects that metric for the next section.
+- **Measurements across configurations**: the selected metric for this benchmark across the view's settings, as absolute values or as changes. An *Axes* select chooses one or two dimensions to plot; the others are held at the values chosen beside it. One dimension gives invocation strips or a curve; two give a heatmap. Excluded invocations are shown as a red ×. Missing heatmap cells are dashed, and their tooltip says why.
+- **Any two configurations**: folded; compares two arbitrary configs of the run.
+
+Metrics declared in `experiment.yml` are coloured green or red; the others are grey.
+
+A metric that is invalid on every invocation of a config, for the same reason (e.g. a runtime release's bug), is not shown on either page; a line under the title gives the reason.
+
 ## Statistics
 
 **One benchmark at one setting**
 
 - The change is the ratio of medians over invocations, variant over baseline.
 - The invocation range runs from min(variant)/max(baseline) to max(variant)/min(baseline). It describes within-run variability; it is not a confidence interval.
-- Non-positive values are invalid and are excluded.
+- Values flagged `invalid` by the producer are excluded (see DATA_CONTRACT.md). So are non-positive times and sizes, and negative counts, words and percentages.
+- When the baseline is zero, there is no ratio; both values are shown (`0 → x`).
+- Percentage metrics (e.g. GC share of CPU time) are compared as a difference of medians in percentage points. They are classed better or worse only when the invocation range is on one side of zero; there is no threshold.
 
 | Class | Change | Invocation range |
 |---|---|---|
@@ -57,3 +72,18 @@ With fewer than 5 benchmarks, the summary counts settings instead of benchmarks,
 
 - These are geometric means over benchmarks, against the side's default.
 - A setting is Pareto-optimal when no other setting of the same side is at least as good on both metrics and better on one.
+
+**Derived metrics**
+
+- IPC is instructions / cycles; *CPU cores used* is CPU time / wall time.
+- They are computed per invocation, from inputs measured in that invocation, and are excluded when an input is.
+
+**Colours**
+
+- Heatmap colours follow the log of the change, bounded at the 90th percentile of the changes shown, at most ×2 and at least twice the threshold. Changes beyond the bound are shown in bold and the legend ends in ≤ or ≥.
+- Changes within ±3% are grey.
+
+**Coverage**
+
+- An aggregate over settings uses only the settings where the metric is valid, so different metrics of the same benchmark can cover different settings. The profile shows the coverage (e.g. `10/25`) when it is not full. A relation between two metrics with different coverage compares different subsets of settings.
+- Likewise, aggregates over benchmarks use the benchmarks measured at each setting. A setting can look best because an expensive benchmark failed there; *Best observed settings* and Pareto results should be read with the coverage in mind.

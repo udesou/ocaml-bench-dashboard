@@ -7,9 +7,8 @@ import * as Plot from "npm:@observablehq/plot";
 import * as Inputs from "npm:@observablehq/inputs";
 import {html} from "npm:htl";
 import {median, seriesRange, metricLabel} from "./bench.js";
-
-// Changes smaller than this are neutral.
-export const THRESHOLD = 0.03;
+import {THRESHOLD, classify, valid, compare} from "./stats.js";
+export {THRESHOLD, classify, valid, compare};
 
 export const quantile = (xs, p) => {
   const a = (xs ?? []).filter((v) => v != null).sort((x, y) => x - y);
@@ -108,30 +107,6 @@ export function viewGroups(exp, view) {
 // invocations (the envelope excludes 1.0), and is it large (at least the
 // threshold)? better/worse need both; small is consistent but under the
 // threshold, noisy is large but inconsistent.
-export function classify(ratio, lo, hi) {
-  const consistent = hi < 1 || lo > 1;
-  const large = Math.abs(ratio - 1) >= THRESHOLD;
-  if (consistent && large) return ratio < 1 ? "better" : "worse";
-  if (consistent) return "small";
-  return large ? "noisy" : "neutral";
-}
-
-// Non-positive values are broken measurements (olly reports the system uptime
-// as a negative wall time when it loses events), not data.
-export const valid = (xs) => (xs ?? []).filter((x) => x > 0);
-
-// Baseline and variant invocations -> ratio of medians and the observed
-// envelope, min(V)/max(B) to max(V)/min(B): within-run invocation variability,
-// not a confidence interval. Null when either side has no valid value.
-export function compare(bs, vs) {
-  const B = valid(bs), V = valid(vs);
-  if (!B.length || !V.length) return null;
-  const ratio = median(V) / median(B);
-  const lo = Math.min(...V) / Math.max(...B), hi = Math.max(...V) / Math.min(...B);
-  return { ratio, lo, hi, n: V.length, nBase: B.length, cls: classify(ratio, lo, hi),
-    dropped: (bs?.length ?? 0) - B.length + (vs?.length ?? 0) - V.length };
-}
-
 // One row per (group, variant, benchmark): ratio of medians and its envelope.
 export function viewRows(groups, { cell, benches, metric }) {
   const values = (bench, id) => cell.get(bench + "\u0000" + id)?.[metric] ?? [];

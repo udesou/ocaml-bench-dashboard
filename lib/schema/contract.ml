@@ -114,6 +114,9 @@ type metric = {
   unit_ : string; [@key "unit"] [@jsonschema.key "unit"]
   source : string;                       (* tool provenance: "olly" | "perf" | … *)
   layer : int;                           (* 1 user-visible | 2 GC | 3 hardware *)
+  (* set when the tool reported this invocation as unreliable; the value is
+     kept for inspection but is not data *)
+  invalid : string option; [@default None]
 }
 [@@deriving yojson, jsonschema]
 

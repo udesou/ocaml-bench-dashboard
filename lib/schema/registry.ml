@@ -131,6 +131,14 @@ let tool_supported (tool : string) (version : string) : bool =
     "metrics may be misparsed" warning while in fact parsing correctly. *)
 let olly_output_version_supported : int list = [ 1; 2 ]
 
+(** Metrics a runtime release reports wrongly: (OCaml version, metrics, reason).
+    Producers mark these metrics [invalid] with the reason. Only release
+    versions match; a runtime built from a commit records no version. *)
+let runtime_metric_bugs : (string * string list * string) list =
+  [ ( "5.5.0",
+      [ "minor_words"; "promoted_pct" ],
+      "OCaml 5.5.0 reports minor allocation in bytes, not words (fixed in 5.5.1, ocaml/ocaml#14969)" ) ]
+
 (* ------------------------------------------------------------------ *)
 (* Canonical config_id: a content hash of the runtime and the identity *)
 (* modifiers, so two conforming runners produce the same id for the    *)
