@@ -1,6 +1,6 @@
 (lang dune 3.0)
 (name bench-contract)
-(version 1.0.0)
+(version 1.1.0)
 (generate_opam_files true)
 
 (package
@@ -17,6 +17,7 @@
   (ocaml (>= 4.14))
   dune
   yojson
+  yaml
   (ppx_deriving_yojson (>= 3.9.0))
   ; Upper bounds are deliberate, not laziness — see CLAUDE.md "Gotchas".
   ; ppx_deriving_jsonschema 0.0.8 renamed the runtime functions the deriver

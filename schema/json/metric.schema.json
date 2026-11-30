@@ -3,6 +3,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
+    "invalid": { "default": null, "type": [ "string", "null" ] },
     "layer": { "type": "integer" },
     "source": { "type": "string" },
     "unit": { "type": "string" },

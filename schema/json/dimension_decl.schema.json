@@ -1,0 +1,19 @@
+{
+  "title": "dimension_decl",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "units": { "default": null, "type": [ "string", "null" ] },
+    "label": { "default": null, "type": [ "string", "null" ] },
+    "default": { "default": null, "anyOf": [ {}, { "type": "null" } ] },
+    "values": {
+      "default": [],
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "kind": { "type": "string" },
+    "name": { "type": "string" }
+  },
+  "required": [ "kind", "name" ],
+  "additionalProperties": false
+}

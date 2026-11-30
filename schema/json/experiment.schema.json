@@ -1,0 +1,41 @@
+{
+  "title": "experiment",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "compare": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [ "over", "baseline" ],
+        "properties": {
+          "over": {
+            "anyOf": [
+              { "type": "string" },
+              {
+                "type": "array",
+                "items": { "type": "string" },
+                "minItems": 1
+              }
+            ]
+          },
+          "baseline": {},
+          "fix": { "type": "object" },
+          "title": { "type": "string" }
+        }
+      }
+    },
+    "metrics": {
+      "default": [],
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "question": { "default": null, "type": [ "string", "null" ] },
+    "title": { "default": null, "type": [ "string", "null" ] },
+    "schema_version": { "default": null, "type": [ "string", "null" ] }
+  },
+  "required": [],
+  "additionalProperties": false
+}

@@ -92,6 +92,27 @@
         "additionalProperties": false
       }
     },
+    "dimensions": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "units": { "default": null, "type": [ "string", "null" ] },
+          "label": { "default": null, "type": [ "string", "null" ] },
+          "default": { "default": null, "anyOf": [ {}, { "type": "null" } ] },
+          "values": {
+            "default": [],
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "kind": { "type": "string" },
+          "name": { "type": "string" }
+        },
+        "required": [ "kind", "name" ],
+        "additionalProperties": false
+      }
+    },
     "configs": {
       "default": [],
       "type": "array",
@@ -110,6 +131,11 @@
             "items": { "type": "string" }
           },
           "dimensions": { "default": [], "type": "object" },
+          "modifiers": {
+            "default": [],
+            "type": "array",
+            "items": { "type": "string" }
+          },
           "runtime": {
             "type": "object",
             "properties": {

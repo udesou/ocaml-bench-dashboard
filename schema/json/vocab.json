@@ -1,12 +1,12 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "config_id": {
     "algorithm": "md5",
     "prefix": "cfg_",
     "field_separator": "\u001f",
     "list_separator": ",",
-    "fields": [ "kind", "version", "commit", "options", "dimensions" ],
-    "recipe": "canonical = kind FS version FS (commit|\"\") FS join(sorted(options),LS) FS join(sorted(\"k=v\" for dims),LS); id = prefix + md5_hex(canonical). FS=field_separator, LS=list_separator. Dimension values: int/bool/string stringified plainly, floats via %g."
+    "fields": [ "kind", "version", "commit", "options", "modifiers" ],
+    "recipe": "canonical = kind FS version FS (commit|\"\") FS join(sorted(options),LS) FS join(sorted(modifiers),LS); id = prefix + md5_hex(canonical). FS=field_separator, LS=list_separator. modifiers: the config's modifier tokens, measurement_only ones excluded."
   },
   "metric_catalog": {
     "wall_time": { "unit": "s", "layer": 1, "source": "olly" },
@@ -60,5 +60,12 @@
     "threads": { "dimension": "gc_threads", "unit": "count" }
   },
   "olly_output_version_supported": [ 1, 2 ],
+  "runtime_metric_bugs": [
+    {
+      "version": "5.5.0",
+      "metrics": [ "minor_words", "promoted_pct" ],
+      "reason": "OCaml 5.5.0 reports minor allocation in bytes, not words (fixed in 5.5.1, ocaml/ocaml#14969)"
+    }
+  ],
   "tool_supported_versions": { "olly": [ "0.5" ], "perf": [ "6" ] }
 }

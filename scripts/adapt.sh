@@ -1,6 +1,7 @@
 #!/bin/sh
 # Producer step: turn the benchmark run in $BENCH_RUN_DIR into contract artifacts
-# in ./contract (which the dashboard then ingests). Runs automatically before
+# in ./contract, with the run's experiment.yml beside it in ./experiment.yml
+# (which the dashboard then ingests). Runs automatically before
 # `npm run dev` and `npm run build`.
 #
 #   Pick the run to show:   export BENCH_RUN_DIR=/path/to/a/run-dir
@@ -26,10 +27,13 @@ fi
 # Framework caches loader output keyed by the loader *script*, not by ./contract,
 # so without this a changed BENCH_RUN_DIR would keep showing the previous run.
 rm -rf src/.observablehq/cache/data 2>/dev/null || true
+# The adapter keeps an existing experiment.yml, so a previous run's must go.
+rm -f experiment.yml
 
 # 1. native run: already has a contract/ — just use it.
 if [ -d "$RUN_DIR/contract/measurements" ]; then
   rm -rf contract && cp -r "$RUN_DIR/contract" contract
+  if [ -f "$RUN_DIR/experiment.yml" ]; then cp "$RUN_DIR/experiment.yml" experiment.yml; fi
   echo "adapt: using native contract from $RUN_DIR/contract"
   exit 0
 fi

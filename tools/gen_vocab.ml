@@ -3,7 +3,7 @@
    an emitter that speaks the exact same names, mappings, and config_id algorithm.
 
    This is distinct from the JSON Schema (which describes structure): vocab.json
-   carries the *semantics* the schema deliberately leaves open — canonical metric
+   carries the *semantics* the schema deliberately leaves open: canonical metric
    names/units/layers, the raw→canonical field maps, the modifier→dimension map,
    and the config_id recipe.
 
@@ -38,19 +38,24 @@ let vocab : Yojson.Safe.t =
             ("prefix", str R.config_id_prefix);
             ("field_separator", str R.config_id_field_sep);
             ("list_separator", str R.config_id_list_sep);
-            ("fields", `List [ str "kind"; str "version"; str "commit"; str "options"; str "dimensions" ]);
+            ("fields", `List [ str "kind"; str "version"; str "commit"; str "options"; str "modifiers" ]);
             ( "recipe",
               str
                 "canonical = kind FS version FS (commit|\"\") FS join(sorted(options),LS) FS \
-                 join(sorted(\"k=v\" for dims),LS); id = prefix + md5_hex(canonical). \
-                 FS=field_separator, LS=list_separator. Dimension values: int/bool/string \
-                 stringified plainly, floats via %g." );
+                 join(sorted(modifiers),LS); id = prefix + md5_hex(canonical). \
+                 FS=field_separator, LS=list_separator. modifiers: the config's modifier \
+                 tokens, measurement_only ones excluded." );
           ] );
       ("metric_catalog", metric_catalog);
       ("olly_field_map", str_map R.olly_field_map);
       ("perf_event_map", str_map R.perf_event_map);
       ("dimension_of_modifier", dimension_of_modifier);
       ("olly_output_version_supported", `List (List.map (fun i -> `Int i) R.olly_output_version_supported));
+      ( "runtime_metric_bugs",
+        `List
+          (List.map
+             (fun (v, ms, why) -> obj [ ("version", str v); ("metrics", `List (List.map str ms)); ("reason", str why) ])
+             R.runtime_metric_bugs) );
       ( "tool_supported_versions",
         obj (List.map (fun (t, vs) -> (t, `List (List.map str vs))) R.tool_supported_versions) );
     ]

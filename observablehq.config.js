@@ -10,11 +10,9 @@ export default {
   // do not resolve Observable's extensionless "clean" URLs.
   preserveExtension: true,
   pages: [
-    { name: "Overview (regression)", path: "/index" },
+    { name: "Overview", path: "/index" },
+    { name: "Comparisons", path: "/comparisons" },
     { name: "Absolute values", path: "/absolute" },
-    { name: "Parameter sweeps", path: "/sweep" },
-    { name: "Sweep curves", path: "/curves" },
-    { name: "Space × time tradeoff", path: "/tradeoff" },
   ],
   toc: true,
 };

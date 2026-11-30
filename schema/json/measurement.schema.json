@@ -13,6 +13,7 @@
       "items": {
         "type": "object",
         "properties": {
+          "invalid": { "default": null, "type": [ "string", "null" ] },
           "layer": { "type": "integer" },
           "source": { "type": "string" },
           "unit": { "type": "string" },

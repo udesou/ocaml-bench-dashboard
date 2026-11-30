@@ -6,7 +6,8 @@
     "build": "observable build",
     "clean": "rm -rf src/.observablehq/cache",
     "predev": "sh scripts/adapt.sh",
-    "prebuild": "sh scripts/adapt.sh"
+    "prebuild": "sh scripts/adapt.sh",
+    "test": "node --test test/stats.test.js"
   },
   "dependencies": {
     "@observablehq/framework": "^1.13.0"

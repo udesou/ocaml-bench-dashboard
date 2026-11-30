@@ -1,5 +1,5 @@
 (* Generate JSON Schema files from the canonical OCaml contract types
-   (DATA_CONTRACT §10.1). Run: `dune exec tools/gen_schema.exe -- schema/json`.
+   (docs/DATA_CONTRACT.md). Run: `dune exec tools/gen_schema.exe -- schema/json`.
 
    Structure/properties/types come straight from ppx_deriving_jsonschema, so they
    can never drift from the OCaml types. One correction is applied: the deriver
@@ -10,10 +10,15 @@
 
 (* Fields that are optional on the wire everywhere they appear. *)
 let always_optional =
-  [ "tags"; "options"; "tools"; "_modifiers"; "dimensions"; "raw_ref";
-    "configs"; "comparisons"; "benchmarks"; "tool_versions"; "args"; "builds" ]
+  [ "tags"; "options"; "tools"; "modifiers"; "_modifiers"; "dimensions"; "raw_ref";
+    "configs"; "comparisons"; "benchmarks"; "tool_versions"; "args"; "builds";
+    "values"; "compare" ]
 
-let rec fix_required (j : Yojson.Safe.t) : Yojson.Safe.t =
+(* Fields optional only in one type: [metrics] is defaulted in [experiment] but
+   required in [measurement]. *)
+let optional_in = [ ("experiment", [ "metrics" ]) ]
+
+let rec fix_required optional (j : Yojson.Safe.t) : Yojson.Safe.t =
   match j with
   | `Assoc l ->
       `Assoc
@@ -24,11 +29,11 @@ let rec fix_required (j : Yojson.Safe.t) : Yojson.Safe.t =
                  ( k,
                    `List
                      (List.filter
-                        (function `String s -> not (List.mem s always_optional) | _ -> true)
+                        (function `String s -> not (List.mem s optional) | _ -> true)
                         names) )
-             | _ -> (k, fix_required v))
+             | _ -> (k, fix_required optional v))
            l)
-  | `List xs -> `List (List.map fix_required xs)
+  | `List xs -> `List (List.map (fix_required optional) xs)
   | other -> other
 
 let draft = "https://json-schema.org/draft/2020-12/schema"
@@ -38,7 +43,10 @@ let set k v = function
   | other -> other
 
 let finalize ~title schema =
-  fix_required schema |> set "$schema" (`String draft) |> set "title" (`String title)
+  let optional =
+    always_optional @ Option.value ~default:[] (List.assoc_opt title optional_in)
+  in
+  fix_required optional schema |> set "$schema" (`String draft) |> set "title" (`String title)
 
 let types : (string * Yojson.Safe.t) list =
   [
@@ -50,7 +58,10 @@ let types : (string * Yojson.Safe.t) list =
     ("measurement", Schema.Contract.measurement_jsonschema);
     ("machine", Schema.Contract.machine_jsonschema);
     ("comparison", Schema.Contract.comparison_jsonschema);
+    ("dimension_decl", Schema.Contract.dimension_decl_jsonschema);
     ("manifest", Schema.Contract.manifest_jsonschema);
+    ("view", Schema.Contract.view_jsonschema);
+    ("experiment", Schema.Contract.experiment_jsonschema);
     ("benchmark_entry", Schema.Contract.benchmark_entry_jsonschema);
   ]
 

@@ -3,6 +3,8 @@
 import * as Plot from "npm:@observablehq/plot";
 import * as Inputs from "npm:@observablehq/inputs";
 import {html} from "npm:htl";
+import {METRICS, MORE_METRICS, ALL_METRICS, GC_METRICS, metricLabel, metricUnit, median, flagged, flagNotes, wholeMetric, shownMetrics} from "./stats.js";
+export {METRICS, MORE_METRICS, ALL_METRICS, GC_METRICS, metricLabel, metricUnit, median, flagged, flagNotes, wholeMetric, shownMetrics};
 
 // Status palette (fixed, colorblind-checked). Lower is better for all our
 // metrics, so negative Δ = improvement (green).
@@ -11,36 +13,6 @@ const statusDomain = ["improvement", "neutral", "warn", "regression"];
 
 // Metrics offered in the selectors (name -> label/unit). `lowerBetter` is true
 // for all of these; kept explicit in case a "higher is better" metric appears.
-export const METRICS = [
-  { name: "instructions", label: "Instructions", unit: "count" },
-  { name: "wall_time", label: "Wall time", unit: "s" },
-  { name: "cpu_time", label: "CPU time", unit: "s" },
-  { name: "max_rss", label: "Max RSS", unit: "KiB" },
-  { name: "gc_overhead", label: "GC overhead", unit: "%" },
-  { name: "gc_time", label: "GC time", unit: "s" },
-  { name: "major_collections", label: "Major collections", unit: "count" },
-  { name: "minor_collections", label: "Minor collections", unit: "count" },
-  { name: "promoted_pct", label: "Promoted", unit: "%" },
-];
-// Rest of the contract's metric catalog (registry.ml). Kept out of METRICS so the
-// existing pages' selectors are unchanged, but nameable everywhere: the
-// space/time page offers memory-footprint and hardware metrics that the Δ and
-// heatmap pages have no use for.
-export const MORE_METRICS = [
-  { name: "major_words", label: "Major heap words", unit: "words" },
-  { name: "minor_words", label: "Minor words", unit: "words" },
-  { name: "page_faults", label: "Page faults", unit: "count" },
-  { name: "mean_latency", label: "Mean latency", unit: "ms" },
-  { name: "cycles", label: "Cycles", unit: "count" },
-  { name: "task_clock", label: "Task clock", unit: "ns" },
-];
-// Every metric in the contract catalog. Selectors that should offer the full
-// set (overview Δ, absolute values) use this; METRICS alone is the short list.
-export const ALL_METRICS = [...METRICS, ...MORE_METRICS];
-export const GC_METRICS = ["gc_overhead", "gc_time", "major_collections", "minor_collections", "promoted_pct"];
-export const metricLabel = (name) => ALL_METRICS.find((m) => m.name === name)?.label ?? name;
-export const metricUnit = (name) => ALL_METRICS.find((m) => m.name === name)?.unit ?? null;
-
 // Categorical series palette, one entry per light/dark surface. Fixed order,
 // never cycled: slot 0 is always the first series. These three steps are
 // validated for all-pairs use (scatter — every series is adjacent to every
@@ -62,17 +34,14 @@ export function index(measurements) {
     const k = m.benchmark.name + "\u0000" + m.config.config_id;
     let e = cell.get(k);
     if (!e) { e = {}; cell.set(k, e); }
-    for (const mt of m.metrics) (e[mt.name] ??= []).push(mt.value);
+    for (const mt of m.metrics) if (!mt.invalid) (e[mt.name] ??= []).push(mt.value);
   }
   return cell;
 }
+
+
 export const benchmarksOf = (measurements) => [...new Set(measurements.map((m) => m.benchmark.name))].sort();
-export const median = (xs) => {
-  const a = (xs ?? []).filter((v) => v != null).sort((p, q) => p - q);
-  if (!a.length) return null;
-  const n = a.length;
-  return n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2;
-};
+
 const cellGet = (cell, bench, cid, name) => cell.get(bench + "\u0000" + cid)?.[name] ?? [];
 
 // ---- config / selector resolution (contract §4.5) --------------------------
