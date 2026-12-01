@@ -24,7 +24,7 @@ echo ">> Building static site from run: $RUN_DIR"
 BENCH_RUN_DIR="$RUN_DIR" npm run build
 
 echo ">> Building image $IMAGE:$TAG"
-docker build --build-arg "RUN_LABEL=$RUN_LABEL" -t "$IMAGE:$TAG" .
+docker build --pull --build-arg "RUN_LABEL=$RUN_LABEL" -t "$IMAGE:$TAG" .
 
 echo
 echo "Done. Preview it:"
